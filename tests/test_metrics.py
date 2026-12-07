@@ -1,6 +1,10 @@
 import csv
 
-from navigation.evaluation.metrics import EpisodeMetrics, save_metrics_csv
+from navigation.evaluation.metrics import (
+    EpisodeMetrics,
+    compute_trajectory_statistics,
+    save_metrics_csv,
+)
 
 
 def test_metrics_csv_includes_experimental_conditions_and_episode_results(tmp_path):
@@ -49,3 +53,13 @@ def test_metrics_csv_includes_experimental_conditions_and_episode_results(tmp_pa
     }.issubset(reader.fieldnames)
     assert row["map_id"] == "map_00001"
     assert row["optimal_path_length"] == "7"
+
+
+def test_trajectory_statistics_detects_ab_loop_without_counting_collisions():
+    revisits, unique_positions, ratio = compute_trajectory_statistics(
+        [(0, 0), (0, 1), (0, 0), (0, 1), (0, 1)]
+    )
+
+    assert revisits == 2
+    assert unique_positions == 2
+    assert ratio == 2 / 4

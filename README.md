@@ -1,16 +1,19 @@
 # AI Robotics Navigation Project
 
-This project compares classical A* search with Deep Q-Learning (DQN) for
-mobile-robot navigation in 2D grid-world environments.
+This project investigates how well DQN-based navigation policies generalize to
+unseen occupancy-grid environments, and how performance changes when the agent
+is restricted from full-map information to local observations. The grids are
+discretized occupancy-map abstractions for mobile-robot navigation.
 
 ## Research question
 
-> How do classical global search and deep reinforcement learning compare as
-> environment size and obstacle dynamics increase?
+> How does restricting a DQN from a global map to a fixed local sensor window
+> affect navigation and unseen-map generalization?
 
 The current milestone focuses on reproducible **static** environments. Both
 agents use the same `GridWorldEnv`; A* has direct access to the global grid,
-while DQN receives an encoded observation of that same current state.
+while DQN can receive either the full map or a local occupancy window. The
+full-map DQN remains the baseline.
 
 ## Current status
 
@@ -20,6 +23,7 @@ Implemented:
 - shared static grid-world environment;
 - repeated online A* baseline;
 - DQN with a full-map observation;
+- local-observation CNN DQN with a fixed occupancy window and relative goal vector;
 - replay buffer, target network, epsilon-greedy action selection, and
   checkpoint save/load;
 - A*-labeled behavior-cloning datasets and a supervised CNN policy baseline;
@@ -35,10 +39,8 @@ evidence that DQN generalizes to unseen maps.
 Not implemented yet:
 
 - dynamic or moving obstacles;
-- systematic larger-map experiments;
-- multi-map generalization experiments;
-
-- final A* versus DQN experiments under changing obstacle dynamics.
+- full-map versus local-observation comparison;
+- dynamic or moving obstacles;
 
 ## Project structure
 
@@ -321,12 +323,20 @@ ReLU
 Linear(4)
 ```
 
-Both networks use the same observation encoder, replay buffer, reward,
+The default is `--observation full`, preserving existing experiments. Local
+mode uses `--observation local --local-window-size 7` and provides a
+`(1, 7, 7)` obstacle-only occupancy window centered on the robot plus a
+two-value normalized relative goal vector. Out-of-map cells are obstacles,
+and obstacles outside the selected window are not exposed. Local mode
+currently requires `--network cnn`.
+
+Both observation modes use the same replay buffer, reward,
 epsilon schedule, target-network update, and checkpoint interface. Training
 and evaluation also support `--double-dqn` and `--dueling`. Double DQN changes
 only target selection; dueling is available for CNNs and uses separate value
-and advantage heads. A checkpoint records its network, Double DQN, and dueling
-settings, while older checkpoints default these new settings to `False`.
+and advantage heads. A checkpoint records its network, observation mode,
+local-window size, Double DQN, and dueling settings. Older checkpoints default
+missing observation metadata to full-map mode.
 
 ## Training modes
 
@@ -413,7 +423,10 @@ Evaluation CSV files include:
 - path length;
 - episode runtime;
 - mean decision time;
-- cumulative reward.
+- cumulative reward;
+- revisit count;
+- unique positions visited;
+- unique-position ratio.
 
 The same generated maps are used for A* and DQN when `--agent both` is
 selected. Training episodes and training runtime are reported by the training
@@ -429,14 +442,14 @@ uv run python scripts/evaluate.py --agent both --height 10 --width 10 --episodes
 
 ## Development roadmap
 
-1. Fixed map, fixed start and goal — current sanity-check milestone.
-2. Fixed map with varying starts.
-3. Fixed map with varying starts and goals.
-4. Small pool of static maps.
-5. Unseen held-out static maps.
-6. Larger map experiments.
-7. Moving obstacles and repeated replanning under map updates.
-8. Final A* versus DQN experiments.
+1. Full-map unseen-map baseline — completed.
+2. Local observation implementation.
+3. Full-map versus local-observation comparison.
+4. Reward shaping and loop-mitigation experiments.
+5. Prioritized Experience Replay.
+6. Multi-step returns.
+7. Larger-map generalization with a fixed local sensor.
+8. Dynamic obstacles if time remains.
 
 Do not interpret success on one fixed map as generalization. The fixed-map
 experiment only establishes that the current DQN pipeline can learn a simple

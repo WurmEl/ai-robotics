@@ -9,9 +9,19 @@ import torch
 from torch import nn
 from torch.optim import Adam
 
-from navigation.agents.observation import FullMapObservationEncoder
+from navigation.agents.observation import (
+    FullMapObservationEncoder,
+    LocalObservation,
+    LocalObservationEncoder,
+)
 from navigation.env.grid_world import Action, GridWorldState
-from navigation.rl.network import CNNQNetwork, DuelingCNNQNetwork, QNetwork
+from navigation.rl.network import (
+    CNNQNetwork,
+    DuelingCNNQNetwork,
+    DuelingLocalCNNQNetwork,
+    LocalCNNQNetwork,
+    QNetwork,
+)
 from navigation.rl.replay_buffer import ReplayBuffer, Transition
 
 
@@ -27,18 +37,24 @@ def compute_dqn_targets(
 
 def select_next_values(
     target_network: nn.Module,
-    next_observations: torch.Tensor,
+    next_observations: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
     *,
     double_dqn: bool = False,
     online_network: nn.Module | None = None,
 ) -> torch.Tensor:
     """Select target next-state values using vanilla or Double DQN logic."""
-    target_values = target_network(next_observations)
+
+    def forward(network: nn.Module) -> torch.Tensor:
+        if isinstance(next_observations, tuple):
+            return network(*next_observations)
+        return network(next_observations)
+
+    target_values = forward(target_network)
     if not double_dqn:
         return target_values.max(dim=1).values
     if online_network is None:
         raise ValueError("online_network is required for Double DQN.")
-    next_actions = online_network(next_observations).argmax(dim=1)
+    next_actions = forward(online_network).argmax(dim=1)
     return target_values.gather(1, next_actions.unsqueeze(1)).squeeze(1)
 
 
@@ -63,6 +79,8 @@ class DQNAgent:
         network: str = "mlp",
         double_dqn: bool = False,
         dueling: bool = False,
+        observation_mode: str = "full",
+        local_window_size: int = 7,
     ) -> None:
         if not 0.0 <= gamma <= 1.0:
             raise ValueError("gamma must be between 0 and 1.")
@@ -76,18 +94,37 @@ class DQNAgent:
             raise ValueError("network must be 'mlp' or 'cnn'.")
         if dueling and network != "cnn":
             raise ValueError("dueling=True is only supported with network='cnn'.")
+        if observation_mode not in ("full", "local"):
+            raise ValueError("observation_mode must be 'full' or 'local'.")
+        if observation_mode == "local" and network != "cnn":
+            raise ValueError("observation_mode='local' requires network='cnn'.")
+        if local_window_size <= 0 or local_window_size % 2 == 0:
+            raise ValueError("local window size must be a positive odd integer.")
         if seed is not None:
             torch.manual_seed(seed)
 
-        self.encoder = FullMapObservationEncoder(map_shape)
+        self.encoder = (
+            FullMapObservationEncoder(map_shape)
+            if observation_mode == "full"
+            else LocalObservationEncoder(map_shape, local_window_size)
+        )
         self.map_shape = map_shape
         self.observation_shape = (3, *map_shape)
+        self.observation_mode = observation_mode
+        self.local_window_size = local_window_size
         observation_size = int(np.prod(self.observation_shape))
         self.device = torch.device(device)
 
         def build_network() -> nn.Module:
             if network == "mlp":
                 return QNetwork(observation_size, hidden_sizes=hidden_sizes)
+            if observation_mode == "local":
+                if dueling:
+                    return DuelingLocalCNNQNetwork(
+                        local_window_size,
+                        hidden_size=hidden_sizes[0],
+                    )
+                return LocalCNNQNetwork(local_window_size, hidden_size=hidden_sizes[0])
             if dueling:
                 return DuelingCNNQNetwork(self.observation_shape, hidden_size=hidden_sizes[0])
             return CNNQNetwork(self.observation_shape, hidden_size=hidden_sizes[0])
@@ -114,8 +151,54 @@ class DQNAgent:
         self.replay_buffer = ReplayBuffer(replay_capacity, seed=seed)
         self._rng = np.random.default_rng(seed)
 
+    def _encode(self, state: GridWorldState) -> np.ndarray | LocalObservation:
+        return self.encoder.encode(state)
+
+    def _batch_observations(
+        self,
+        observations: list[np.ndarray | LocalObservation],
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        if self.observation_mode == "full":
+            return torch.as_tensor(
+                np.stack(observations),
+                dtype=torch.float32,
+                device=self.device,
+            )
+        local_observations = [
+            observation for observation in observations if isinstance(observation, LocalObservation)
+        ]
+        if len(local_observations) != len(observations):
+            raise ValueError("Local DQN received a non-local observation.")
+        return (
+            torch.as_tensor(
+                np.stack([observation.occupancy for observation in local_observations]),
+                dtype=torch.float32,
+                device=self.device,
+            ),
+            torch.as_tensor(
+                np.stack([observation.goal_vector for observation in local_observations]),
+                dtype=torch.float32,
+                device=self.device,
+            ),
+        )
+
+    def _q_values(
+        self, observations: torch.Tensor | tuple[torch.Tensor, torch.Tensor]
+    ) -> torch.Tensor:
+        if isinstance(observations, tuple):
+            return self.q_network(*observations)
+        return self.q_network(observations)
+
+    def _target_values(
+        self,
+        observations: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
+    ) -> torch.Tensor:
+        if isinstance(observations, tuple):
+            return self.target_network(*observations)
+        return self.target_network(observations)
+
     def select_action(self, state: GridWorldState, *, explore: bool = True) -> Action:
-        """Select an action from the current full-map state."""
+        """Select an action from the configured observation."""
         if explore:
             choose_randomly = self._rng.random() < self.epsilon
             self.exploration_steps += 1
@@ -124,26 +207,16 @@ class DQNAgent:
             if choose_randomly:
                 return Action(int(self._rng.integers(len(Action))))
 
-        observation = self.encoder.encode(state)
-        input_tensor = torch.as_tensor(
-            observation,
-            dtype=torch.float32,
-            device=self.device,
-        ).unsqueeze(0)
+        observation = self._batch_observations([self._encode(state)])
         with torch.no_grad():
-            action_index = int(self.q_network(input_tensor).argmax(dim=1).item())
+            action_index = int(self._q_values(observation).argmax(dim=1).item())
         return Action(action_index)
 
     def q_values(self, state: GridWorldState) -> np.ndarray:
         """Return greedy-network Q-values for one state without exploration."""
-        observation = self.encoder.encode(state)
-        input_tensor = torch.as_tensor(
-            observation,
-            dtype=torch.float32,
-            device=self.device,
-        ).unsqueeze(0)
+        observation = self._batch_observations([self._encode(state)])
         with torch.no_grad():
-            return self.q_network(input_tensor).squeeze(0).cpu().numpy()
+            return self._q_values(observation).squeeze(0).cpu().numpy()
 
     def observe(
         self,
@@ -157,10 +230,10 @@ class DQNAgent:
         """Encode and store one transition from the shared environment."""
         self.replay_buffer.add(
             Transition(
-                observation=self.encoder.encode(state),
+                observation=self._encode(state),
                 action=int(action),
                 reward=float(reward),
-                next_observation=self.encoder.encode(next_state),
+                next_observation=self._encode(next_state),
                 done=bool(done),
                 terminated=bool(done) if terminated is None else bool(terminated),
             )
@@ -172,11 +245,7 @@ class DQNAgent:
             return None
 
         batch = self.replay_buffer.sample(self.batch_size)
-        observations = torch.as_tensor(
-            np.stack([item.observation for item in batch]),
-            dtype=torch.float32,
-            device=self.device,
-        )
+        observations = self._batch_observations([item.observation for item in batch])
         actions = torch.as_tensor(
             [item.action for item in batch],
             dtype=torch.int64,
@@ -187,18 +256,14 @@ class DQNAgent:
             dtype=torch.float32,
             device=self.device,
         )
-        next_observations = torch.as_tensor(
-            np.stack([item.next_observation for item in batch]),
-            dtype=torch.float32,
-            device=self.device,
-        )
+        next_observations = self._batch_observations([item.next_observation for item in batch])
         terminations = torch.as_tensor(
             [item.terminated if item.terminated is not None else item.done for item in batch],
             dtype=torch.float32,
             device=self.device,
         )
 
-        predicted_values = self.q_network(observations).gather(1, actions.unsqueeze(1)).squeeze(1)
+        predicted_values = self._q_values(observations).gather(1, actions.unsqueeze(1)).squeeze(1)
         with torch.no_grad():
             next_values = select_next_values(
                 self.target_network,
@@ -233,6 +298,8 @@ class DQNAgent:
                 "network": self.network,
                 "double_dqn": self.double_dqn,
                 "dueling": self.dueling,
+                "observation_mode": self.observation_mode,
+                "local_window_size": self.local_window_size,
             },
             model_path,
         )
@@ -240,7 +307,19 @@ class DQNAgent:
     def load(self, path: str | Path) -> None:
         """Load a saved model, rejecting checkpoints for different map sizes."""
         checkpoint = torch.load(path, map_location=self.device)
-        if tuple(checkpoint["map_shape"]) != self.map_shape:
+        checkpoint_observation_mode = checkpoint.get("observation_mode", "full")
+        checkpoint_window_size = int(checkpoint.get("local_window_size", 7))
+        if checkpoint_observation_mode != self.observation_mode:
+            raise ValueError(
+                f"checkpoint observation_mode={checkpoint_observation_mode!r} does not match "
+                f"agent observation_mode={self.observation_mode!r}."
+            )
+        if checkpoint_window_size != self.local_window_size:
+            raise ValueError(
+                f"checkpoint local_window_size={checkpoint_window_size} does not match "
+                f"agent local_window_size={self.local_window_size}."
+            )
+        if self.observation_mode == "full" and tuple(checkpoint["map_shape"]) != self.map_shape:
             raise ValueError(
                 f"Checkpoint map shape {checkpoint['map_shape']} does not match "
                 f"agent map shape {self.map_shape}."

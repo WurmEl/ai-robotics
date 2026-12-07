@@ -26,6 +26,8 @@ def summarize_agent(rows: list[dict[str, str]]) -> dict[str, float]:
         "path_ratio": mean(overheads) if overheads else float("nan"),
         "decision_ms": 1000 * mean(float(row["mean_decision_time"]) for row in rows),
         "reward": mean(float(row["cumulative_reward"]) for row in rows),
+        "revisits": mean(float(row.get("revisit_count", 0)) for row in rows),
+        "unique_ratio": mean(float(row.get("unique_position_ratio", 0)) for row in rows),
     }
 
 
@@ -38,6 +40,7 @@ def print_agent_table(rows: list[dict[str, str]]) -> None:
     header = (
         f"{'agent':<8}{'episodes':>9}{'success':>9}{'collisions':>12}"
         f"{'steps':>8}{'path/opt':>10}{'decision ms':>13}{'reward':>9}"
+        f"{'revisits':>10}{'unique/len':>12}"
     )
     print(header)
     print("-" * len(header))
@@ -46,7 +49,7 @@ def print_agent_table(rows: list[dict[str, str]]) -> None:
         print(
             f"{agent:<8}{s['episodes']:>9.0f}{s['success_rate']:>9.0%}{s['collisions']:>12.1f}"
             f"{s['steps']:>8.1f}{s['path_ratio']:>10.2f}{s['decision_ms']:>13.3f}"
-            f"{s['reward']:>9.2f}"
+            f"{s['reward']:>9.2f}{s['revisits']:>10.1f}{s['unique_ratio']:>12.2f}"
         )
     print("\npath/opt = path length / BFS optimum, successful episodes only (1.00 = optimal).")
 

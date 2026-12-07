@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
+import argparse
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image
-
-import argparse
-
 import matplotlib.pyplot as plt
 import numpy as np
+from PIL import Image
 
 from navigation.agents.dqn_agent import DQNAgent
 from navigation.env.grid_world import GridWorldEnv
@@ -53,6 +51,8 @@ def main() -> None:
 
     parser.add_argument("--double-dqn", action="store_true")
     parser.add_argument("--dueling", action="store_true")
+    parser.add_argument("--observation", choices=("full", "local"), default="full")
+    parser.add_argument("--local-window-size", type=int, default=7)
 
     parser.add_argument(
         "--model-path",
@@ -88,26 +88,20 @@ def main() -> None:
 
     if args.map_index <= 0:
         parser.error("--map-index must be positive.")
+    if args.local_window_size <= 0 or args.local_window_size % 2 == 0:
+        parser.error("--local-window-size must be a positive odd integer.")
 
     # ========================================================
     # Reconstruct the exact evaluation task
     # ========================================================
 
     if args.layouts_path is not None:
-
         layouts = load_layout_dataset(args.layouts_path)
 
         if args.map_index > len(layouts):
-            parser.error(
-                f"--map-index {args.map_index} exceeds "
-                f"dataset size {len(layouts)}."
-            )
+            parser.error(f"--map-index {args.map_index} exceeds dataset size {len(layouts)}.")
 
-        task_seed = (
-            args.task_seed
-            if args.task_seed is not None
-            else args.seed
-        )
+        task_seed = args.task_seed if args.task_seed is not None else args.seed
 
         task_rng = np.random.default_rng(task_seed)
 
@@ -131,7 +125,6 @@ def main() -> None:
         grid = grid.copy()
 
     else:
-
         # Original behavior: regenerate random maps in order.
         rng = np.random.default_rng(args.seed)
 
@@ -153,15 +146,13 @@ def main() -> None:
         network=args.network,
         double_dqn=args.double_dqn,
         dueling=args.dueling,
+        observation_mode=args.observation,
+        local_window_size=args.local_window_size,
     )
 
     agent.load(args.model_path)
 
-    max_steps = (
-        args.max_steps
-        if args.max_steps is not None
-        else args.height * args.width * 4
-    )
+    max_steps = args.max_steps if args.max_steps is not None else args.height * args.width * 4
 
     env = GridWorldEnv(
         grid,
@@ -187,7 +178,6 @@ def main() -> None:
 
     gif_frames: list[Image.Image] = []
 
-
     def capture_frame() -> None:
         buffer = BytesIO()
         visualizer.figure.savefig(
@@ -201,15 +191,12 @@ def main() -> None:
         with Image.open(buffer) as image:
             gif_frames.append(image.convert("RGB").copy())
 
-
     # Capture initial state.
     if args.gif_path is not None:
         visualizer.figure.canvas.draw()
         capture_frame()
 
-
     while not env.done:
-
         action = agent.select_action(
             env.get_state(),
             explore=False,
@@ -229,7 +216,6 @@ def main() -> None:
         elif animate:
             plt.pause(args.pause)
 
-
     success = state.position == goal
 
     visualizer.ax.set_title(
@@ -240,7 +226,6 @@ def main() -> None:
 
     visualizer.figure.canvas.draw()
 
-
     print()
     print(f"Map/task index: {args.map_index}")
     print(f"Start: {start}")
@@ -249,9 +234,7 @@ def main() -> None:
     print(f"Steps: {state.steps}")
     print(f"Collisions: {state.collisions}")
 
-
     if args.gif_path is not None:
-
         # Replace the final normal frame with the final titled frame.
         capture_frame()
 
@@ -273,52 +256,6 @@ def main() -> None:
     elif animate:
         plt.show()
 
-    else:
-        visualizer.figure.savefig(
-            args.save_path,
-            dpi=150,
-            bbox_inches="tight",
-        )
-        print(f"Saved: {args.save_path}")
-
-    visualizer = plot_grid(state, trail)
-
-    while not env.done:
-
-        action = agent.select_action(
-            env.get_state(),
-            explore=False,
-        )
-
-        state, _, _, _ = env.step(action)
-
-        if state.position != trail[-1]:
-            trail.append(state.position)
-
-        if animate:
-            visualizer.update(state, trail)
-            plt.pause(args.pause)
-
-    visualizer.update(state, trail)
-
-    success = state.position == goal
-
-    visualizer.ax.set_title(
-        f"DQN {'REACHED GOAL' if success else 'FAILED'} | "
-        f"steps={state.steps} | "
-        f"collisions={state.collisions}"
-    )
-
-    print()
-    print(f"Map/task index: {args.map_index}")
-    print(f"Start: {start}")
-    print(f"Goal: {goal}")
-    print(f"Success: {success}")
-    print(f"Steps: {state.steps}")
-    print(f"Collisions: {state.collisions}")
-
-    if animate:
-        plt.show()
     else:
         visualizer.figure.savefig(
             args.save_path,

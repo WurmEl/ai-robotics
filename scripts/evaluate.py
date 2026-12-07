@@ -20,7 +20,11 @@ from navigation.env.map_generator import (
     load_layout_dataset,
     random_start_goal,
 )
-from navigation.evaluation.metrics import EpisodeMetrics, save_metrics_csv
+from navigation.evaluation.metrics import (
+    EpisodeMetrics,
+    compute_trajectory_statistics,
+    save_metrics_csv,
+)
 
 
 def _choose_astar_action(agent: AStarAgent, env: GridWorldEnv) -> Action | None:
@@ -54,6 +58,7 @@ def evaluate_episode(
     state = env.reset()
     decision_times: list[float] = []
     path_length = 0.0
+    positions = [state.position]
     cumulative_reward = 0.0
     episode_started = time.perf_counter()
 
@@ -65,11 +70,16 @@ def evaluate_episode(
             break
         previous_position = state.position
         state, reward, _, _ = env.step(action)
+        if state.position != previous_position:
+            positions.append(state.position)
         path_length += abs(state.position[0] - previous_position[0])
         path_length += abs(state.position[1] - previous_position[1])
         cumulative_reward += reward
 
     episode_runtime = time.perf_counter() - episode_started
+    revisit_count, unique_positions, unique_position_ratio = compute_trajectory_statistics(
+        positions
+    )
     return EpisodeMetrics(
         map_id=map_id,
         seed=seed,
@@ -86,6 +96,9 @@ def evaluate_episode(
         episode_runtime=episode_runtime,
         mean_decision_time=(sum(decision_times) / len(decision_times) if decision_times else 0.0),
         cumulative_reward=cumulative_reward,
+        revisit_count=revisit_count,
+        unique_positions=unique_positions,
+        unique_position_ratio=unique_position_ratio,
     )
 
 
@@ -107,6 +120,8 @@ def main() -> None:
     )
     parser.add_argument("--model-path", default="models/dqn.pt")
     parser.add_argument("--network", choices=("mlp", "cnn"), default="mlp")
+    parser.add_argument("--observation", choices=("full", "local"), default="full")
+    parser.add_argument("--local-window-size", type=int, default=7)
     parser.add_argument("--double-dqn", action="store_true")
     parser.add_argument("--dueling", action="store_true")
     parser.add_argument("--output", default="results/evaluation.csv")
@@ -121,6 +136,8 @@ def main() -> None:
         parser.error("--episodes must be positive.")
     if args.max_steps is not None and args.max_steps <= 0:
         parser.error("--max-steps must be positive.")
+    if args.local_window_size <= 0 or args.local_window_size % 2 == 0:
+        parser.error("--local-window-size must be a positive odd integer.")
 
     data_seed = args.data_seed if args.data_seed is not None else args.seed
     agent_seed = args.agent_seed if args.agent_seed is not None else args.seed
@@ -162,6 +179,8 @@ def main() -> None:
             network=args.network,
             double_dqn=args.double_dqn,
             dueling=args.dueling,
+            observation_mode=args.observation,
+            local_window_size=args.local_window_size,
         )
         dqn.load(args.model_path)
     if "imitation" in selected_agents:

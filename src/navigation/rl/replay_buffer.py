@@ -8,13 +8,17 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from navigation.agents.observation import LocalObservation
+
+Observation = NDArray[np.float32] | LocalObservation
+
 
 @dataclass(frozen=True)
 class Transition:
-    observation: NDArray[np.float32]
+    observation: Observation
     action: int
     reward: float
-    next_observation: NDArray[np.float32]
+    next_observation: Observation
     done: bool
     terminated: bool | None = None
 
@@ -32,12 +36,20 @@ class ReplayBuffer:
         return len(self._transitions)
 
     def add(self, transition: Transition) -> None:
+        def copy_observation(observation: Observation) -> Observation:
+            if isinstance(observation, LocalObservation):
+                return LocalObservation(
+                    occupancy=observation.occupancy.copy(),
+                    goal_vector=observation.goal_vector.copy(),
+                )
+            return observation.copy()
+
         self._transitions.append(
             Transition(
-                observation=transition.observation.copy(),
+                observation=copy_observation(transition.observation),
                 action=transition.action,
                 reward=transition.reward,
-                next_observation=transition.next_observation.copy(),
+                next_observation=copy_observation(transition.next_observation),
                 done=transition.done,
                 terminated=transition.terminated,
             )

@@ -164,6 +164,8 @@ def main() -> None:
     parser.add_argument("--task-seed", type=int, default=None)
     parser.add_argument("--model-path", default="models/dqn.pt")
     parser.add_argument("--network", choices=("mlp", "cnn"), default="mlp")
+    parser.add_argument("--observation", choices=("full", "local"), default="full")
+    parser.add_argument("--local-window-size", type=int, default=7)
     parser.add_argument("--double-dqn", action="store_true")
     parser.add_argument("--dueling", action="store_true")
     parser.add_argument("--learning-rate", type=float, default=1e-3)
@@ -226,6 +228,8 @@ def main() -> None:
         parser.error("replay-capacity must be positive.")
     if args.learning_rate <= 0:
         parser.error("learning-rate must be positive.")
+    if args.local_window_size <= 0 or args.local_window_size % 2 == 0:
+        parser.error("local-window-size must be a positive odd integer.")
     if args.shaping_alpha < 0 or not 0 < args.shaping_gamma <= 1:
         parser.error("shaping-alpha must be non-negative and shaping-gamma must be in (0, 1].")
     try:
@@ -254,6 +258,8 @@ def main() -> None:
         replay_capacity=args.replay_capacity,
         double_dqn=args.double_dqn,
         dueling=args.dueling,
+        observation_mode=args.observation,
+        local_window_size=args.local_window_size,
     )
     max_steps = args.max_steps if args.max_steps is not None else args.height * args.width * 4
 
@@ -410,6 +416,7 @@ def main() -> None:
         f"epsilon_decay_steps={epsilon_decay_steps} | pool_size={args.pool_size} | "
         f"stage_episodes={stage_episodes} | double_dqn={args.double_dqn} | "
         f"dueling={args.dueling}"
+        f" | observation={args.observation} | local_window_size={args.local_window_size}"
     )
     with log_path.open("w", newline="", encoding="utf-8") as log_file:
         writer = csv.DictWriter(log_file, fieldnames=fields)

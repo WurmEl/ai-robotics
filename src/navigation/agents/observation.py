@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 from numpy.typing import NDArray
 
 from navigation.env.grid_world import GridWorldState
+
+
+@dataclass(frozen=True)
+class LocalObservation:
+    """Local obstacle window and normalized relative goal vector."""
+
+    occupancy: NDArray[np.float32]
+    goal_vector: NDArray[np.float32]
 
 
 class FullMapObservationEncoder:
@@ -30,3 +40,39 @@ class FullMapObservationEncoder:
         observation[1, state.position[0], state.position[1]] = 1.0
         observation[2, state.goal[0], state.goal[1]] = 1.0
         return observation
+
+
+class LocalObservationEncoder:
+    """Encode a fixed obstacle window centered on the robot."""
+
+    def __init__(self, map_shape: tuple[int, int], window_size: int = 7) -> None:
+        if len(map_shape) != 2 or any(size <= 0 for size in map_shape):
+            raise ValueError("map_shape must contain positive height and width.")
+        if window_size <= 0 or window_size % 2 == 0:
+            raise ValueError("local window size must be a positive odd integer.")
+        self.map_shape = map_shape
+        self.window_size = window_size
+
+    def encode(self, state: GridWorldState) -> LocalObservation:
+        """Return occupancy and normalized relative goal features."""
+        if state.grid.shape != self.map_shape:
+            raise ValueError(f"Expected map shape {self.map_shape}, received {state.grid.shape}.")
+        half = self.window_size // 2
+        occupancy = np.ones((1, self.window_size, self.window_size), dtype=np.float32)
+        row, col = state.position
+        for local_row in range(self.window_size):
+            global_row = row - half + local_row
+            for local_col in range(self.window_size):
+                global_col = col - half + local_col
+                if 0 <= global_row < self.map_shape[0] and 0 <= global_col < self.map_shape[1]:
+                    occupancy[0, local_row, local_col] = float(
+                        state.grid[global_row, global_col] == 1
+                    )
+        goal_vector = np.asarray(
+            [
+                (state.goal[0] - row) / max(1, self.map_shape[0] - 1),
+                (state.goal[1] - col) / max(1, self.map_shape[1] - 1),
+            ],
+            dtype=np.float32,
+        )
+        return LocalObservation(occupancy=occupancy, goal_vector=goal_vector)

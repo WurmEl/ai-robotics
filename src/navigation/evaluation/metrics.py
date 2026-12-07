@@ -8,6 +8,25 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 
+def compute_trajectory_statistics(
+    positions: list[tuple[int, int]],
+) -> tuple[int, int, float]:
+    """Return revisits, unique positions, and unique-position ratio."""
+    if not positions:
+        return 0, 0, 0.0
+    visited = {positions[0]}
+    revisits = 0
+    path_length = 0
+    for previous, current in zip(positions, positions[1:], strict=False):
+        if current == previous:
+            continue
+        path_length += abs(current[0] - previous[0]) + abs(current[1] - previous[1])
+        if current in visited:
+            revisits += 1
+        visited.add(current)
+    return revisits, len(visited), len(visited) / max(1, path_length + 1)
+
+
 @dataclass
 class EpisodeMetrics:
     map_id: str
@@ -25,6 +44,9 @@ class EpisodeMetrics:
     episode_runtime: float
     mean_decision_time: float
     cumulative_reward: float
+    revisit_count: int = 0
+    unique_positions: int = 0
+    unique_position_ratio: float = 0.0
     training_episodes: int | None = None
     training_runtime: float | None = None
 

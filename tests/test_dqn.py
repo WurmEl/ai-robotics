@@ -5,7 +5,7 @@ import torch
 from navigation.agents.dqn_agent import DQNAgent, compute_dqn_targets, select_next_values
 from navigation.agents.observation import FullMapObservationEncoder
 from navigation.env.grid_world import GridWorldEnv
-from navigation.rl.network import DuelingCNNQNetwork
+from navigation.rl.network import DuelingCNNQNetwork, LocalCNNQNetwork
 from navigation.rl.replay_buffer import ReplayBuffer, Transition
 
 
@@ -253,3 +253,48 @@ def test_legacy_checkpoint_defaults_new_metadata_to_vanilla(tmp_path):
 
     assert restored.double_dqn is False
     assert restored.dueling is False
+
+
+def test_local_dqn_batches_replay_and_round_trips_checkpoint(tmp_path):
+    env = GridWorldEnv(np.zeros((5, 5), dtype=np.int8), (0, 0), (4, 4))
+    agent = DQNAgent(
+        (5, 5),
+        network="cnn",
+        observation_mode="local",
+        local_window_size=7,
+        double_dqn=True,
+        batch_size=2,
+        replay_capacity=4,
+        target_update_interval=1,
+        seed=8,
+    )
+    initial_state = env.get_state()
+    action = agent.select_action(initial_state, explore=False)
+    next_state, reward, done, info = env.step(action)
+    agent.observe(initial_state, action, reward, next_state, done, bool(info["terminated"]))
+    agent.observe(initial_state, action, reward, next_state, done, bool(info["terminated"]))
+
+    assert agent.learn() is not None
+    assert isinstance(agent.q_network, LocalCNNQNetwork)
+    assert int(agent.select_action(initial_state, explore=False)) in range(4)
+
+    path = tmp_path / "local.pt"
+    agent.save(path)
+    restored = DQNAgent(
+        (5, 5),
+        network="cnn",
+        observation_mode="local",
+        local_window_size=7,
+        double_dqn=True,
+        seed=9,
+    )
+    restored.load(path)
+    assert restored.observation_mode == "local"
+    assert restored.local_window_size == 7
+
+
+def test_local_observation_rejects_mlp_and_invalid_windows():
+    with pytest.raises(ValueError, match="requires network='cnn'"):
+        DQNAgent((5, 5), network="mlp", observation_mode="local")
+    with pytest.raises(ValueError, match="positive odd integer"):
+        DQNAgent((5, 5), network="cnn", observation_mode="local", local_window_size=6)
