@@ -1,6 +1,8 @@
 param(
     [int]$LocalWindowSize = 7,
     [int]$AgentSeed = 7,
+    [ValidateSet("standard", "pooled")]
+    [string]$LocalArchitecture = "standard",
     [switch]$Force
 )
 
@@ -63,7 +65,12 @@ print(f"{path}: layouts={len(layouts)} shape=({height}, {width}) obstacle_rate={
     Check-Exit "Layout validation: $Path"
 }
 
-function Validate-Checkpoint([string]$Path, [string]$Observation, [int]$Window) {
+function Validate-Checkpoint(
+    [string]$Path,
+    [string]$Observation,
+    [int]$Window,
+    [string]$Architecture
+) {
     $code = @'
 import sys, torch
 checkpoint = torch.load(sys.argv[1], map_location="cpu")
@@ -73,8 +80,10 @@ if checkpoint.get("observation_mode", "full") != sys.argv[2]:
     raise SystemExit(f"{sys.argv[1]} has an incompatible observation mode")
 if int(checkpoint.get("local_window_size", 7)) != int(sys.argv[3]):
     raise SystemExit(f"{sys.argv[1]} has an incompatible local window size")
+if checkpoint.get("local_architecture", "standard") != sys.argv[4]:
+    raise SystemExit(f"{sys.argv[1]} has an incompatible local architecture")
 '@
-    $code | & uv run python - $Path $Observation $Window
+    $code | & uv run python - $Path $Observation $Window $Architecture
     Check-Exit "Checkpoint validation: $Path"
 }
 
@@ -108,15 +117,20 @@ $commonTrain = @(
     "--checkpoint-interval", "100",
     "--data-seed", "$DataSeed",
     "--agent-seed", "$AgentSeed",
+    "--local-architecture", $LocalArchitecture,
     "--task-seed", "$TaskSeed",
     "--train-layouts-path", $TrainLayouts,
     "--validation-layouts-path", $ValidationLayouts
 )
 
 $configs = @(
-    @{ Name = "local$LocalWindowSize-cnn-seed$AgentSeed"; Observation = "local"; Window = "$LocalWindowSize" }
+    @{
+        Name = "local$LocalWindowSize$(if ($LocalArchitecture -eq 'pooled') { '-pooled' })-cnn-seed$AgentSeed"
+        Observation = "local"
+        Window = "$LocalWindowSize"
+    }
 )
-if ($AgentSeed -eq 7) {
+if ($AgentSeed -eq 7 -and $LocalArchitecture -eq "standard") {
     $configs = @(
         @{ Name = "full-cnn-seed7"; Observation = "full"; Window = $null },
         $configs[0]
@@ -149,6 +163,7 @@ foreach ($config in $configs) {
         $arguments = @(
             "scripts/evaluate.py", "--agent", "dqn", "--network", "cnn",
             "--observation", $config.Observation,
+            "--local-architecture", $LocalArchitecture,
             "--height", "$Height", "--width", "$Width",
             "--episodes", "500", "--obstacle-probability", "$ObstacleProbability",
             "--data-seed", "$DataSeed", "--agent-seed", "$AgentSeed",
@@ -164,13 +179,14 @@ foreach ($config in $configs) {
     }
 }
 
-$requestedLocalName = "local$LocalWindowSize-cnn-seed$AgentSeed"
+$architectureSuffix = if ($LocalArchitecture -eq "pooled") { "-pooled" } else { "" }
+$requestedLocalName = "local$LocalWindowSize$architectureSuffix-cnn-seed$AgentSeed"
 $requestedLocalBest = "$ModelDir/$requestedLocalName-best.pt"
 $requestedLocalTraining = "$ResultsDir/$requestedLocalName-training.csv"
 $requestedLocalEvaluation = "$ResultsDir/$requestedLocalName-test.csv"
-Validate-Checkpoint $requestedLocalBest "local" $LocalWindowSize
+Validate-Checkpoint $requestedLocalBest "local" $LocalWindowSize $LocalArchitecture
 
-if ($AgentSeed -eq 7) {
+if ($AgentSeed -eq 7 -and $LocalArchitecture -eq "standard") {
     $fullBest = "$ModelDir/full-cnn-seed7-best.pt"
     $fullTraining = "$ResultsDir/full-cnn-seed7-training.csv"
     $fullEvaluation = "$ResultsDir/full-cnn-seed7-test.csv"
@@ -179,7 +195,7 @@ if ($AgentSeed -eq 7) {
         -not (Test-Path -LiteralPath $fullEvaluation)) {
         throw "Existing full-cnn-seed7 baseline artifacts are required before comparison."
     }
-    Validate-Checkpoint $fullBest "full" 7
+    Validate-Checkpoint $fullBest "full" 7 "standard"
     & uv run python scripts/compare_local_baseline.py `
         --full-evaluation $fullEvaluation `
         --full-training $fullTraining `

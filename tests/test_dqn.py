@@ -5,7 +5,11 @@ import torch
 from navigation.agents.dqn_agent import DQNAgent, compute_dqn_targets, select_next_values
 from navigation.agents.observation import FullMapObservationEncoder
 from navigation.env.grid_world import GridWorldEnv
-from navigation.rl.network import DuelingCNNQNetwork, LocalCNNQNetwork
+from navigation.rl.network import (
+    DuelingCNNQNetwork,
+    LocalCNNQNetwork,
+    PooledLocalCNNQNetwork,
+)
 from navigation.rl.replay_buffer import ReplayBuffer, Transition
 
 
@@ -324,6 +328,40 @@ def test_local_dqn_batches_replay_and_round_trips_checkpoint(tmp_path):
     restored.load(path)
     assert restored.observation_mode == "local"
     assert restored.local_window_size == 7
+
+
+def test_pooled_local_networks_have_equal_capacity_and_valid_shapes():
+    five = PooledLocalCNNQNetwork(5)
+    seven = PooledLocalCNNQNetwork(7)
+    five_output = five(torch.zeros(2, 1, 5, 5), torch.zeros(2, 2))
+    seven_output = seven(torch.zeros(2, 1, 7, 7), torch.zeros(2, 2))
+
+    assert five_output.shape == (2, 4)
+    assert seven_output.shape == (2, 4)
+    assert sum(parameter.numel() for parameter in five.parameters()) == sum(
+        parameter.numel() for parameter in seven.parameters()
+    )
+
+
+def test_local_checkpoint_rejects_mismatched_architecture(tmp_path):
+    path = tmp_path / "pooled.pt"
+    pooled = DQNAgent(
+        (5, 5),
+        network="cnn",
+        observation_mode="local",
+        local_window_size=5,
+        local_architecture="pooled",
+    )
+    pooled.save(path)
+
+    standard = DQNAgent(
+        (5, 5),
+        network="cnn",
+        observation_mode="local",
+        local_window_size=5,
+    )
+    with pytest.raises(ValueError, match="local_architecture='pooled'"):
+        standard.load(path)
 
 
 def test_local_observation_rejects_mlp_and_invalid_windows():

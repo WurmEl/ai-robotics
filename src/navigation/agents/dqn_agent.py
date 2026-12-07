@@ -1,4 +1,4 @@
-"""DQN agent using full current-map observations."""
+"""DQN agent using full-map or local observations."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from navigation.rl.network import (
     DuelingCNNQNetwork,
     DuelingLocalCNNQNetwork,
     LocalCNNQNetwork,
+    PooledLocalCNNQNetwork,
     QNetwork,
 )
 from navigation.rl.replay_buffer import ReplayBuffer, Transition
@@ -60,7 +61,7 @@ def select_next_values(
 
 
 class DQNAgent:
-    """Epsilon-greedy DQN; its observations include the full current map."""
+    """Epsilon-greedy DQN with selectable full-map or local observations."""
 
     def __init__(
         self,
@@ -82,6 +83,7 @@ class DQNAgent:
         dueling: bool = False,
         observation_mode: str = "full",
         local_window_size: int = 7,
+        local_architecture: str = "standard",
     ) -> None:
         if not 0.0 <= gamma <= 1.0:
             raise ValueError("gamma must be between 0 and 1.")
@@ -99,6 +101,10 @@ class DQNAgent:
             raise ValueError("observation_mode must be 'full' or 'local'.")
         if observation_mode == "local" and network != "cnn":
             raise ValueError("observation_mode='local' requires network='cnn'.")
+        if local_architecture not in ("standard", "pooled"):
+            raise ValueError("local_architecture must be 'standard' or 'pooled'.")
+        if observation_mode != "local" and local_architecture != "standard":
+            raise ValueError("local_architecture='pooled' requires observation_mode='local'.")
         if local_window_size <= 0 or local_window_size % 2 == 0:
             raise ValueError("local window size must be a positive odd integer.")
         if seed is not None:
@@ -113,6 +119,7 @@ class DQNAgent:
         self.observation_shape = (3, *map_shape)
         self.observation_mode = observation_mode
         self.local_window_size = local_window_size
+        self.local_architecture = local_architecture
         observation_size = int(np.prod(self.observation_shape))
         self.device = torch.device(device)
 
@@ -121,7 +128,14 @@ class DQNAgent:
                 return QNetwork(observation_size, hidden_sizes=hidden_sizes)
             if observation_mode == "local":
                 if dueling:
+                    if local_architecture == "pooled":
+                        raise ValueError("pooled local architecture does not support dueling.")
                     return DuelingLocalCNNQNetwork(
+                        local_window_size,
+                        hidden_size=hidden_sizes[0],
+                    )
+                if local_architecture == "pooled":
+                    return PooledLocalCNNQNetwork(
                         local_window_size,
                         hidden_size=hidden_sizes[0],
                     )
@@ -304,6 +318,7 @@ class DQNAgent:
             "dueling": self.dueling,
             "observation_mode": self.observation_mode,
             "local_window_size": self.local_window_size,
+            "local_architecture": self.local_architecture,
         }
         if metadata is not None:
             checkpoint.update(metadata)
@@ -314,6 +329,7 @@ class DQNAgent:
         checkpoint = torch.load(path, map_location=self.device)
         checkpoint_observation_mode = checkpoint.get("observation_mode", "full")
         checkpoint_window_size = int(checkpoint.get("local_window_size", 7))
+        checkpoint_architecture = checkpoint.get("local_architecture", "standard")
         if checkpoint_observation_mode != self.observation_mode:
             raise ValueError(
                 f"checkpoint observation_mode={checkpoint_observation_mode!r} does not match "
@@ -323,6 +339,11 @@ class DQNAgent:
             raise ValueError(
                 f"checkpoint local_window_size={checkpoint_window_size} does not match "
                 f"agent local_window_size={self.local_window_size}."
+            )
+        if checkpoint_architecture != self.local_architecture:
+            raise ValueError(
+                f"checkpoint local_architecture={checkpoint_architecture!r} does not match "
+                f"agent local_architecture={self.local_architecture!r}."
             )
         if self.observation_mode == "full" and tuple(checkpoint["map_shape"]) != self.map_shape:
             raise ValueError(

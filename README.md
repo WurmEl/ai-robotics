@@ -40,10 +40,10 @@ Completed:
 
 - full-map versus 7x7 local-observation seed-7 baseline.
 - local sensor-size comparison (7x7 versus 5x5, seed 7).
+- multi-seed 5x5 versus 7x7 confirmation.
 
 Not implemented yet:
 
-- multi-seed confirmation;
 - local-policy improvements;
 - larger-map experiments;
 - dynamic or moving obstacles.
@@ -299,8 +299,9 @@ later dynamic-environment experiments.
 
 ### DQN
 
-The current DQN observation is a full-map tensor with shape
-`3 x height x width`:
+The DQN supports either a full-map tensor with shape `3 x height x width`
+or a local occupancy window plus a two-value relative-goal vector. Full-map
+observations contain:
 
 1. obstacle channel;
 2. robot-position channel;

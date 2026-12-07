@@ -162,6 +162,41 @@ class LocalCNNQNetwork(nn.Module):
         return self.head(torch.cat((features, goal_vector), dim=1))
 
 
+class PooledLocalCNNQNetwork(nn.Module):
+    """Capacity-controlled local CNN with a fixed 5x5 feature map."""
+
+    def __init__(
+        self,
+        window_size: int,
+        n_actions: int = 4,
+        hidden_size: int = 128,
+    ) -> None:
+        super().__init__()
+        if window_size <= 0 or n_actions <= 0 or hidden_size <= 0:
+            raise ValueError("Network dimensions must be positive.")
+        self.features = nn.Sequential(
+            nn.Conv2d(1, 32, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(32, 64, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.AdaptiveAvgPool2d((5, 5)),
+        )
+        self.head = nn.Sequential(
+            nn.Linear(64 * 5 * 5 + 2, hidden_size),
+            nn.ReLU(),
+            nn.Linear(hidden_size, n_actions),
+        )
+
+    def forward(
+        self,
+        occupancy: torch.Tensor,
+        goal_vector: torch.Tensor,
+    ) -> torch.Tensor:
+        """Return Q-values for batched pooled local observations."""
+        features = self.features(occupancy).flatten(start_dim=1)
+        return self.head(torch.cat((features, goal_vector), dim=1))
+
+
 class DuelingLocalCNNQNetwork(nn.Module):
     """Dueling local CNN Q-network with value and advantage heads."""
 

@@ -165,6 +165,7 @@ def main() -> None:
     parser.add_argument("--model-path", default="models/dqn.pt")
     parser.add_argument("--network", choices=("mlp", "cnn"), default="mlp")
     parser.add_argument("--observation", choices=("full", "local"), default="full")
+    parser.add_argument("--local-architecture", choices=("standard", "pooled"), default="standard")
     parser.add_argument("--local-window-size", type=int, default=7)
     parser.add_argument("--double-dqn", action="store_true")
     parser.add_argument("--dueling", action="store_true")
@@ -260,6 +261,7 @@ def main() -> None:
         dueling=args.dueling,
         observation_mode=args.observation,
         local_window_size=args.local_window_size,
+        local_architecture=args.local_architecture,
     )
     max_steps = args.max_steps if args.max_steps is not None else args.height * args.width * 4
 
@@ -418,6 +420,7 @@ def main() -> None:
         f"stage_episodes={stage_episodes} | double_dqn={args.double_dqn} | "
         f"dueling={args.dueling}"
         f" | observation={args.observation} | local_window_size={args.local_window_size}"
+        f" | local_architecture={args.local_architecture}"
     )
     with log_path.open("w", newline="", encoding="utf-8") as log_file:
         writer = csv.DictWriter(log_file, fieldnames=fields)

@@ -40,8 +40,15 @@ def _parameters(path: Path) -> int:
     return sum(value.numel() for value in checkpoint["q_network"].values())
 
 
-def summarize_run(results_dir: Path, models_dir: Path, window: int, seed: int) -> dict[str, object]:
-    prefix = f"local{window}-cnn-seed{seed}"
+def summarize_run(
+    results_dir: Path,
+    models_dir: Path,
+    window: int,
+    seed: int,
+    architecture: str,
+) -> dict[str, object]:
+    suffix = "-pooled" if architecture == "pooled" else ""
+    prefix = f"local{window}{suffix}-cnn-seed{seed}"
     evaluation = _read(results_dir / f"{prefix}-test.csv")
     training = _read(results_dir / f"{prefix}-training.csv")
     if len(evaluation) != 500:
@@ -64,10 +71,12 @@ def summarize_run(results_dir: Path, models_dir: Path, window: int, seed: int) -
     if (
         checkpoint.get("observation_mode") != "local"
         or int(checkpoint.get("local_window_size", -1)) != window
+        or checkpoint.get("local_architecture", "standard") != architecture
     ):
         raise ValueError(f"{prefix} checkpoint metadata is incompatible")
     return {
         "window": window,
+        "architecture": architecture,
         "seed": seed,
         "success_rate": len(successes) / len(evaluation),
         "timeout_rate": len(failures) / len(evaluation),
@@ -94,9 +103,10 @@ def summarize_run(results_dir: Path, models_dir: Path, window: int, seed: int) -
     }
 
 
-def paired_counts(results_dir: Path, seed: int) -> dict[str, int]:
-    five = _read(results_dir / f"local5-cnn-seed{seed}-test.csv")
-    seven = _read(results_dir / f"local7-cnn-seed{seed}-test.csv")
+def paired_counts(results_dir: Path, seed: int, architecture: str) -> dict[str, int]:
+    suffix = "-pooled" if architecture == "pooled" else ""
+    five = _read(results_dir / f"local5{suffix}-cnn-seed{seed}-test.csv")
+    seven = _read(results_dir / f"local7{suffix}-cnn-seed{seed}-test.csv")
     if len(five) != len(seven) or [row["map_id"] for row in five] != [
         row["map_id"] for row in seven
     ]:
@@ -128,11 +138,12 @@ def main() -> None:
     parser.add_argument("--models-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--paired-output", type=Path, required=True)
+    parser.add_argument("--architecture", choices=("standard", "pooled"), default="standard")
     parser.add_argument("--seeds", nargs="+", type=int, default=[7, 17, 27])
     args = parser.parse_args()
 
     runs = [
-        summarize_run(args.results_dir, args.models_dir, window, seed)
+        summarize_run(args.results_dir, args.models_dir, window, seed, args.architecture)
         for window in (5, 7)
         for seed in args.seeds
     ]
@@ -148,6 +159,7 @@ def main() -> None:
         successes = [float(row["success_rate"]) for row in selected]
         aggregates.append(
             {
+                "architecture": args.architecture,
                 "window": window,
                 "seeds": len(selected),
                 "mean_success_rate": mean(successes),
@@ -160,14 +172,15 @@ def main() -> None:
                 "mean_gradient_updates": _avg(selected, "gradient_updates"),
             }
         )
-    with args.output.with_name("multiseed-aggregate.csv").open(
-        "w", newline="", encoding="utf-8"
-    ) as file:
+    aggregate_path = args.output.with_name(
+        args.output.stem.replace("summary", "aggregate") + args.output.suffix
+    )
+    with aggregate_path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=list(aggregates[0]))
         writer.writeheader()
         writer.writerows(aggregates)
 
-    paired = [paired_counts(args.results_dir, seed) for seed in args.seeds]
+    paired = [paired_counts(args.results_dir, seed, args.architecture) for seed in args.seeds]
     with args.paired_output.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=list(paired[0]))
         writer.writeheader()
