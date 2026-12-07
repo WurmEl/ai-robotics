@@ -49,6 +49,15 @@ class EpisodeMetrics:
     unique_position_ratio: float = 0.0
     training_episodes: int | None = None
     training_runtime: float | None = None
+    agent_seed: int | None = None
+    task_seed: int | None = None
+    goal_normalization: str = "map"
+    goal_scale_clipped: bool = False
+    initial_delta_row: int | None = None
+    initial_delta_col: int | None = None
+    initial_goal_vector_row: float | None = None
+    initial_goal_vector_col: float | None = None
+    initial_goal_vector_norm: float | None = None
 
 
 def save_metrics_csv(

@@ -40,6 +40,37 @@ def test_local_encoder_does_not_expose_obstacles_outside_window():
     assert float(observation.occupancy.sum()) == 0.0
 
 
+def test_training_scale_goal_normalization_uses_reference_map_and_clips():
+    grid = np.zeros((20, 20), dtype=np.int8)
+    env = GridWorldEnv(grid, (0, 0), (19, 12))
+
+    observation = LocalObservationEncoder(
+        (20, 20),
+        5,
+        goal_normalization="training-scale",
+        normalization_map_shape=(10, 10),
+    ).encode(env.get_state())
+
+    np.testing.assert_allclose(observation.goal_vector, [1.0, 1.0])
+    assert observation.goal_scale_clipped
+
+
+def test_map_and_training_scale_match_on_training_map():
+    grid = np.zeros((10, 10), dtype=np.int8)
+    env = GridWorldEnv(grid, (2, 3), (8, 7))
+
+    map_observation = LocalObservationEncoder((10, 10), 5).encode(env.get_state())
+    training_observation = LocalObservationEncoder(
+        (10, 10),
+        5,
+        goal_normalization="training-scale",
+        normalization_map_shape=(10, 10),
+    ).encode(env.get_state())
+
+    np.testing.assert_array_equal(map_observation.goal_vector, training_observation.goal_vector)
+    assert not training_observation.goal_scale_clipped
+
+
 @pytest.mark.parametrize("window_size", [0, 4, 6])
 def test_local_encoder_rejects_nonpositive_or_even_window(window_size):
     with pytest.raises(ValueError, match="positive odd integer"):

@@ -8,10 +8,12 @@ from collections.abc import Callable
 from functools import partial
 
 import numpy as np
+import torch
 
 from navigation.agents.astar_agent import AStarAgent
 from navigation.agents.dqn_agent import DQNAgent
 from navigation.agents.imitation_agent import ImitationAgent
+from navigation.agents.observation import LocalObservationEncoder
 from navigation.env.grid_world import Action, GridWorldEnv
 from navigation.env.map_generator import (
     MapData,
@@ -48,6 +50,11 @@ def evaluate_episode(
     obstacle_probability: float,
     choose_action: Callable[[GridWorldEnv], Action | None],
     max_steps: int,
+    *,
+    agent_seed: int | None = None,
+    task_seed: int | None = None,
+    goal_normalization: str = "map",
+    local_encoder: LocalObservationEncoder | None = None,
 ) -> EpisodeMetrics:
     grid, start, goal = map_data
     optimal_path_length = bfs_distance(grid, start, goal)
@@ -56,6 +63,7 @@ def evaluate_episode(
 
     env = GridWorldEnv(grid, start, goal, max_steps=max_steps)
     state = env.reset()
+    initial_observation = local_encoder.encode(state) if local_encoder is not None else None
     decision_times: list[float] = []
     path_length = 0.0
     positions = [state.position]
@@ -99,6 +107,25 @@ def evaluate_episode(
         revisit_count=revisit_count,
         unique_positions=unique_positions,
         unique_position_ratio=unique_position_ratio,
+        agent_seed=agent_seed,
+        task_seed=task_seed,
+        goal_normalization=goal_normalization,
+        goal_scale_clipped=(
+            initial_observation.goal_scale_clipped if initial_observation is not None else False
+        ),
+        initial_delta_row=goal[0] - start[0],
+        initial_delta_col=goal[1] - start[1],
+        initial_goal_vector_row=(
+            float(initial_observation.goal_vector[0]) if initial_observation is not None else None
+        ),
+        initial_goal_vector_col=(
+            float(initial_observation.goal_vector[1]) if initial_observation is not None else None
+        ),
+        initial_goal_vector_norm=(
+            float(np.linalg.norm(initial_observation.goal_vector))
+            if initial_observation is not None
+            else None
+        ),
     )
 
 
@@ -122,6 +149,11 @@ def main() -> None:
     parser.add_argument("--network", choices=("mlp", "cnn"), default="mlp")
     parser.add_argument("--observation", choices=("full", "local"), default="full")
     parser.add_argument("--local-architecture", choices=("standard", "pooled"), default="standard")
+    parser.add_argument(
+        "--local-goal-normalization",
+        choices=("map", "training-scale"),
+        default="map",
+    )
     parser.add_argument("--local-window-size", type=int, default=7)
     parser.add_argument("--double-dqn", action="store_true")
     parser.add_argument("--dueling", action="store_true")
@@ -181,6 +213,11 @@ def main() -> None:
     dqn: DQNAgent | None = None
     imitation: ImitationAgent | None = None
     if "dqn" in selected_agents:
+        checkpoint_map_shape = None
+        if args.local_goal_normalization == "training-scale":
+            checkpoint_map_shape = tuple(
+                torch.load(args.model_path, map_location="cpu")["map_shape"]
+            )
         dqn = DQNAgent(
             (args.height, args.width),
             seed=agent_seed,
@@ -190,6 +227,8 @@ def main() -> None:
             observation_mode=args.observation,
             local_window_size=args.local_window_size,
             local_architecture=args.local_architecture,
+            local_goal_normalization=args.local_goal_normalization,
+            local_goal_map_shape=checkpoint_map_shape,
         )
         dqn.load(args.model_path)
     if "imitation" in selected_agents:
@@ -221,6 +260,14 @@ def main() -> None:
                 choose_action=choose_action,
                 max_steps=(
                     args.max_steps if args.max_steps is not None else args.height * args.width * 4
+                ),
+                agent_seed=agent_seed,
+                task_seed=task_seed,
+                goal_normalization=args.local_goal_normalization,
+                local_encoder=(
+                    dqn.encoder
+                    if dqn is not None and isinstance(dqn.encoder, LocalObservationEncoder)
+                    else None
                 ),
             )
             results.append(result)

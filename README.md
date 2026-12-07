@@ -43,6 +43,7 @@ Completed:
 - multi-seed 5x5 versus 7x7 confirmation.
 - capacity-controlled 5x5 versus 7x7 diagnostic.
 - zero-shot Local 5x5 size generalization benchmark.
+- evaluation-only goal-normalization diagnostic.
 
 Not implemented yet:
 
@@ -54,6 +55,19 @@ generalization experiments. Capacity-controlled pooling substantially improved
 7x7 performance, but 5x5 remained strongest; pooled 7x7 downsamples spatial
 information, so the residual difference is not attributable to sensor range
 alone.
+
+The zero-shot size benchmark used the existing map-normalized relative goal
+vector and achieved 81.1%, 72.1%, and 61.9% success on 10x10, 15x15, and
+20x20 maps. An evaluation-only training-scale diagnostic reused the same
+checkpoints, layouts, and tasks without retraining. It kept the 10x10 result
+identical, while improving the larger-map results to 79.7% on 15x15 and
+81.5% on 20x20. The training-scale denominator is derived from each
+checkpoint's stored training map shape and is clipped to [-1, 1]; the
+occupancy window is unchanged. This indicates that much of the earlier
+degradation came from relative-goal feature scaling rather than global map
+size alone, although clipping affects 17.2% of 15x15 tasks and 23.4% of
+20x20 tasks. The exact per-seed and unclipped-task results are stored under
+`results/goal-normalization/`.
 
 ## Project structure
 

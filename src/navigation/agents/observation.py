@@ -16,6 +16,7 @@ class LocalObservation:
 
     occupancy: NDArray[np.float32]
     goal_vector: NDArray[np.float32]
+    goal_scale_clipped: bool = False
 
 
 class FullMapObservationEncoder:
@@ -45,13 +46,28 @@ class FullMapObservationEncoder:
 class LocalObservationEncoder:
     """Encode a fixed obstacle window centered on the robot."""
 
-    def __init__(self, map_shape: tuple[int, int], window_size: int = 7) -> None:
+    def __init__(
+        self,
+        map_shape: tuple[int, int],
+        window_size: int = 7,
+        *,
+        goal_normalization: str = "map",
+        normalization_map_shape: tuple[int, int] | None = None,
+    ) -> None:
         if len(map_shape) != 2 or any(size <= 0 for size in map_shape):
             raise ValueError("map_shape must contain positive height and width.")
         if window_size <= 0 or window_size % 2 == 0:
             raise ValueError("local window size must be a positive odd integer.")
+        if goal_normalization not in ("map", "training-scale"):
+            raise ValueError("goal_normalization must be 'map' or 'training-scale'.")
+        if normalization_map_shape is not None and (
+            len(normalization_map_shape) != 2 or any(size <= 1 for size in normalization_map_shape)
+        ):
+            raise ValueError("normalization_map_shape must contain dimensions greater than one.")
         self.map_shape = map_shape
         self.window_size = window_size
+        self.goal_normalization = goal_normalization
+        self.normalization_map_shape = normalization_map_shape or map_shape
 
     def encode(self, state: GridWorldState) -> LocalObservation:
         """Return occupancy and normalized relative goal features."""
@@ -68,11 +84,19 @@ class LocalObservationEncoder:
                     occupancy[0, local_row, local_col] = float(
                         state.grid[global_row, global_col] == 1
                     )
-        goal_vector = np.asarray(
+        denominator_shape = (
+            self.map_shape if self.goal_normalization == "map" else self.normalization_map_shape
+        )
+        raw_goal_vector = np.asarray(
             [
-                (state.goal[0] - row) / max(1, self.map_shape[0] - 1),
-                (state.goal[1] - col) / max(1, self.map_shape[1] - 1),
+                (state.goal[0] - row) / max(1, denominator_shape[0] - 1),
+                (state.goal[1] - col) / max(1, denominator_shape[1] - 1),
             ],
             dtype=np.float32,
         )
-        return LocalObservation(occupancy=occupancy, goal_vector=goal_vector)
+        clipped_goal_vector = np.clip(raw_goal_vector, -1.0, 1.0)
+        return LocalObservation(
+            occupancy=occupancy,
+            goal_vector=clipped_goal_vector.astype(np.float32),
+            goal_scale_clipped=bool(not np.array_equal(raw_goal_vector, clipped_goal_vector)),
+        )

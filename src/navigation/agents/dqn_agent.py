@@ -84,6 +84,8 @@ class DQNAgent:
         observation_mode: str = "full",
         local_window_size: int = 7,
         local_architecture: str = "standard",
+        local_goal_normalization: str = "map",
+        local_goal_map_shape: tuple[int, int] | None = None,
     ) -> None:
         if not 0.0 <= gamma <= 1.0:
             raise ValueError("gamma must be between 0 and 1.")
@@ -113,7 +115,12 @@ class DQNAgent:
         self.encoder = (
             FullMapObservationEncoder(map_shape)
             if observation_mode == "full"
-            else LocalObservationEncoder(map_shape, local_window_size)
+            else LocalObservationEncoder(
+                map_shape,
+                local_window_size,
+                goal_normalization=local_goal_normalization,
+                normalization_map_shape=local_goal_map_shape,
+            )
         )
         self.map_shape = map_shape
         self.observation_shape = (3, *map_shape)

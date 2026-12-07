@@ -27,6 +27,36 @@ def test_dqn_initialization_is_reproducible_for_equal_seeds():
     assert _parameters_equal(first, second)
 
 
+def test_training_scale_matches_map_scale_on_10x10_q_values_and_action():
+    grid = np.zeros((10, 10), dtype=np.int8)
+    env = GridWorldEnv(grid, (2, 3), (8, 7))
+    map_agent = DQNAgent(
+        (10, 10),
+        network="cnn",
+        observation_mode="local",
+        local_window_size=5,
+        seed=11,
+    )
+    training_scale_agent = DQNAgent(
+        (10, 10),
+        network="cnn",
+        observation_mode="local",
+        local_window_size=5,
+        local_goal_normalization="training-scale",
+        local_goal_map_shape=(10, 10),
+        seed=12,
+    )
+    training_scale_agent.q_network.load_state_dict(map_agent.q_network.state_dict())
+
+    np.testing.assert_allclose(
+        map_agent.q_values(env.get_state()),
+        training_scale_agent.q_values(env.get_state()),
+    )
+    assert map_agent.select_action(
+        env.get_state(), explore=False
+    ) == training_scale_agent.select_action(env.get_state(), explore=False)
+
+
 def test_full_map_encoder_returns_obstacle_robot_goal_channels():
     grid = np.array([[0, 1], [0, 0]], dtype=np.int8)
     env = GridWorldEnv(grid, (1, 0), (1, 1))
