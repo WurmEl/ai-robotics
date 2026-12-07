@@ -1,12 +1,19 @@
 import csv
+import runpy
 import subprocess
 import sys
 
+import numpy as np
+
+from navigation.agents.observation import LocalObservationEncoder
+from navigation.env.grid_world import Action
 from navigation.evaluation.metrics import (
     EpisodeMetrics,
     compute_trajectory_statistics,
     save_metrics_csv,
 )
+
+evaluate_episode = runpy.run_path("scripts/evaluate.py")["evaluate_episode"]
 
 
 def test_metrics_csv_includes_experimental_conditions_and_episode_results(tmp_path):
@@ -83,3 +90,37 @@ def test_summary_reports_missing_loop_metrics_as_nan(tmp_path):
     )
 
     assert "nan" in result.stdout.lower()
+
+
+def test_evaluation_tracks_clipping_over_the_full_trajectory():
+    grid = np.zeros((20, 20), dtype=np.int8)
+    encoder = LocalObservationEncoder(
+        (20, 20),
+        5,
+        goal_normalization="training-scale",
+        normalization_map_shape=(10, 10),
+    )
+
+    def choose_action(env):
+        return Action.LEFT if env.position == (10, 10) else Action.RIGHT
+
+    result = evaluate_episode(
+        agent_name="dqn",
+        episode=1,
+        map_id="map_00001",
+        seed=None,
+        map_data=(grid, (10, 10), (10, 19)),
+        obstacle_probability=0.1,
+        choose_action=choose_action,
+        max_steps=2,
+        agent_seed=7,
+        task_seed=1001,
+        goal_normalization="training-scale",
+        local_encoder=encoder,
+    )
+
+    assert not result.initial_goal_scale_clipped
+    assert result.any_goal_scale_clipped
+    assert result.clipped_observation_steps == 1
+    assert result.goal_observation_steps == 2
+    assert result.clipped_observation_fraction == 0.5

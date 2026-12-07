@@ -64,6 +64,8 @@ def evaluate_episode(
     env = GridWorldEnv(grid, start, goal, max_steps=max_steps)
     state = env.reset()
     initial_observation = local_encoder.encode(state) if local_encoder is not None else None
+    clipped_observation_steps = 0
+    goal_observation_steps = 0
     decision_times: list[float] = []
     path_length = 0.0
     positions = [state.position]
@@ -71,6 +73,10 @@ def evaluate_episode(
     episode_started = time.perf_counter()
 
     while not env.done:
+        current_observation = local_encoder.encode(state) if local_encoder is not None else None
+        if current_observation is not None:
+            goal_observation_steps += 1
+            clipped_observation_steps += int(current_observation.goal_scale_clipped)
         decision_started = time.perf_counter()
         action = choose_action(env)
         decision_times.append(time.perf_counter() - decision_started)
@@ -112,6 +118,15 @@ def evaluate_episode(
         goal_normalization=goal_normalization,
         goal_scale_clipped=(
             initial_observation.goal_scale_clipped if initial_observation is not None else False
+        ),
+        initial_goal_scale_clipped=(
+            initial_observation.goal_scale_clipped if initial_observation is not None else False
+        ),
+        any_goal_scale_clipped=clipped_observation_steps > 0,
+        clipped_observation_steps=clipped_observation_steps,
+        goal_observation_steps=goal_observation_steps,
+        clipped_observation_fraction=(
+            clipped_observation_steps / goal_observation_steps if goal_observation_steps else 0.0
         ),
         initial_delta_row=goal[0] - start[0],
         initial_delta_col=goal[1] - start[1],

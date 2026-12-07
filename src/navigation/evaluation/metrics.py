@@ -53,6 +53,11 @@ class EpisodeMetrics:
     task_seed: int | None = None
     goal_normalization: str = "map"
     goal_scale_clipped: bool = False
+    initial_goal_scale_clipped: bool = False
+    any_goal_scale_clipped: bool = False
+    clipped_observation_steps: int = 0
+    goal_observation_steps: int = 0
+    clipped_observation_fraction: float = 0.0
     initial_delta_row: int | None = None
     initial_delta_col: int | None = None
     initial_goal_vector_row: float | None = None

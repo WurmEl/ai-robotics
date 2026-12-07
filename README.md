@@ -66,8 +66,18 @@ checkpoint's stored training map shape and is clipped to [-1, 1]; the
 occupancy window is unchanged. This indicates that much of the earlier
 degradation came from relative-goal feature scaling rather than global map
 size alone, although clipping affects 17.2% of 15x15 tasks and 23.4% of
-20x20 tasks. The exact per-seed and unclipped-task results are stored under
-`results/goal-normalization/`.
+20x20 tasks. The prior subset analysis was an initially-unclipped-task
+analysis: it selected tasks whose initial goal offsets were within the
+training range, but did not yet track clipping over the full trajectory. The
+exact per-seed results are stored under `results/goal-normalization/`.
+
+A subsequent inference-only long-horizon benchmark reused the frozen 20x20
+layouts and training-scale checkpoints. Success was 81.5% +/- 6.9% for
+5-15-step paths, 69.7% +/- 5.1% for 16-20, 63.7% +/- 7.2% for 21-25, and
+63.1% +/- 8.0% for 26-30. Full-trajectory clipping increased with route
+length, while failure revisits did not become more severe; the main effect
+was a larger fraction of episodes entering timeout/loop failures. Results are
+stored under `results/path-generalization/`.
 
 ## Project structure
 
