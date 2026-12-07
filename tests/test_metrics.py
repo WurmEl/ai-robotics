@@ -124,3 +124,5 @@ def test_evaluation_tracks_clipping_over_the_full_trajectory():
     assert result.clipped_observation_steps == 1
     assert result.goal_observation_steps == 2
     assert result.clipped_observation_fraction == 0.5
+    assert result.manhattan_distance == 9
+    assert result.detour_ratio == 1.0

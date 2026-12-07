@@ -63,6 +63,8 @@ class EpisodeMetrics:
     initial_goal_vector_row: float | None = None
     initial_goal_vector_col: float | None = None
     initial_goal_vector_norm: float | None = None
+    manhattan_distance: int | None = None
+    detour_ratio: float | None = None
 
 
 def save_metrics_csv(

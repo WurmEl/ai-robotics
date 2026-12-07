@@ -62,6 +62,7 @@ def evaluate_episode(
         raise ValueError(f"Evaluation map {map_id} has no valid path from start to goal.")
 
     env = GridWorldEnv(grid, start, goal, max_steps=max_steps)
+    manhattan_distance = abs(goal[0] - start[0]) + abs(goal[1] - start[1])
     state = env.reset()
     initial_observation = local_encoder.encode(state) if local_encoder is not None else None
     clipped_observation_steps = 0
@@ -141,6 +142,8 @@ def evaluate_episode(
             if initial_observation is not None
             else None
         ),
+        manhattan_distance=manhattan_distance,
+        detour_ratio=optimal_path_length / max(1, manhattan_distance),
     )
 
 

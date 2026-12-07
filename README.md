@@ -79,6 +79,18 @@ length, while failure revisits did not become more severe; the main effect
 was a larger fraction of episodes entering timeout/loop failures. Results are
 stored under `results/path-generalization/`.
 
+A separate 10x10 horizon-control benchmark isolated route horizon from
+cross-size goal clipping. A deterministic audit of 10,000 random layouts at
+obstacle probability 0.1 found 16-20 paths in 100% of layouts, but 21-25
+paths in only 0.87% and 26-30 paths in 0.04%; only 5-15 and 16-20 were
+therefore benchmarked without artificially selecting rare layouts. On 500
+unseen layouts, training-scale Local 5x5 success was 79.5% +/- 6.1% for
+5-15 paths and 70.1% +/- 5.0% for 16-20 paths. Clipping was exactly zero in
+every episode. This confirms that performance decreases beyond the training
+horizon even when the 10x10 goal representation cannot clip, while detour
+groups above 1.2 were too small for strong conclusions. Results are stored
+under `results/horizon-control/`.
+
 ## Project structure
 
 ```text
