@@ -17,44 +17,30 @@ full-map DQN remains the baseline.
 
 ## Current status
 
-Implemented:
-
-- reproducible random map generation with valid start and goal positions;
-- shared static grid-world environment;
-- repeated online A* baseline;
-- DQN with a full-map observation;
-- local-observation CNN DQN with a fixed occupancy window and relative goal vector;
-- replay buffer, target network, epsilon-greedy action selection, and
-  checkpoint save/load;
-- A*-labeled behavior-cloning datasets and a supervised CNN policy baseline;
-- fixed-map DQN training mode for debugging;
-- evaluation metrics and CSV output;
-- simple step-by-step matplotlib visualizations;
-- automated tests and Ruff/mypy configuration.
-
-The current DQN sanity check learns a fixed 5x5 map and can reach the goal
-greedily after training. This is an overfitting/debugging milestone, not
-evidence that DQN generalizes to unseen maps.
+The implementation and experimental phase is complete. The repository contains
+a reproducible static GridWorld, repeated A*, full-map and local-observation
+DQN agents, frozen experiment datasets/results, and tests.
 
 Completed:
 
-- full-map versus 7x7 local-observation seed-7 baseline.
-- local sensor-size comparison (7x7 versus 5x5, seed 7).
-- multi-seed 5x5 versus 7x7 confirmation.
-- capacity-controlled 5x5 versus 7x7 diagnostic.
-- zero-shot Local 5x5 size generalization benchmark.
-- evaluation-only goal-normalization diagnostic.
+- reproducible static GridWorld environment and map generation;
+- repeated A* reference agent;
+- full-map DQN baseline;
+- local-observation DQN with relative goal features;
+- Local 5x5 versus 7x7 sensor comparison;
+- three-seed local comparison and capacity-control diagnostic;
+- zero-shot map-size generalization;
+- goal-normalization diagnostic;
+- zero-clipping navigation-horizon control;
+- visited-cell Local 5x5 memory variant;
+- multi-seed visited-memory evaluation;
+- A*-labeled behavior cloning, evaluation metrics, visualization, and
+  reproducibility scripts.
 
-Not implemented yet:
-
-- local-policy improvements;
-- dynamic or moving obstacles.
-
-The standard Local 5x5 model is the selected local baseline for further
-generalization experiments. Capacity-controlled pooling substantially improved
-7x7 performance, but 5x5 remained strongest; pooled 7x7 downsamples spatial
-information, so the residual difference is not attributable to sensor range
-alone.
+The standard memoryless Local 5x5 model is the primary local baseline.
+Visited-cell memory is the final local-policy extension evaluated in this
+project. Dynamic obstacles, recurrent memory, and other policy extensions are
+future work rather than unfinished parts of the current implementation.
 
 The zero-shot size benchmark used the existing map-normalized relative goal
 vector and achieved 81.1%, 72.1%, and 61.9% success on 10x10, 15x15, and
@@ -103,6 +89,70 @@ indicating fewer severe loops and more exploration before timeout. The
 visited models and comparisons are stored under `models/local-visited/` and
 `results/local-visited/`.
 
+### Goal normalization
+
+Two goal-vector scales were tested. **Map normalization** divides each
+relative coordinate by the current map dimension, so the same absolute
+displacement becomes numerically smaller on larger maps. **Training-scale
+normalization** uses the training map dimensions for all evaluated maps,
+keeping the feature scale consistent with training and clipping values to
+`[-1, 1]`.
+
+On the frozen zero-shot benchmark, map normalization achieved 81.1%, 72.1%,
+and 61.9% on 10x10, 15x15, and 20x20 maps. Training-scale normalization
+achieved 81.1%, 79.7%, and 81.5%. Thus much of the apparent size degradation
+was caused by goal-feature distribution shift, although this is not perfect
+universal map-size invariance. Because training-scale normalization can clip
+larger displacements, the later 10x10 horizon-control benchmark explicitly
+verified a zero-clipping setting.
+
+## Final project scope
+
+Completed:
+
+1. Classical A* reference
+2. Full-map DQN baseline
+3. Local-observation DQN
+4. Unseen-map generalization analysis
+5. Sensor-window comparison
+6. Larger-map zero-shot transfer
+7. Navigation-horizon analysis
+8. Visited-memory local-policy extension
+
+Future work:
+
+1. Dynamic or moving obstacles
+2. Recurrent memory such as DRQN/LSTM
+3. Prioritized replay or multi-step returns
+4. Improved path efficiency for memory-augmented policies
+5. More realistic motion models and continuous environments
+
+## Main experimental results
+
+The headline values below are taken from the frozen CSV summaries under
+`results/`. They summarize the final project story rather than every
+intermediate ablation.
+
+| Experiment | Success |
+|---|---:|
+| A* reference | 100% |
+| Full-map DQN seed 7 baseline | approximately 61% |
+| Local 7x7 seed 7 | 33.4% |
+| Local 5x5 seed 7 | 85.6% |
+| Local 5x5, three seeds | 82.3% +/- 6.2% |
+| Local 7x7, three seeds | 28.9% +/- 16.2% |
+| 20x20 Local 5x5, map normalization | 61.9% +/- 8.6% |
+| 20x20 Local 5x5, training-scale normalization | 81.5% +/- 6.9% |
+| 10x10 horizon, paths 5-15 | 79.5% +/- 6.1% |
+| 10x10 horizon, paths 16-20 | 70.1% +/- 5.0% |
+| Visited Local 5x5, normal benchmark | 83.0% +/- 3.1% |
+| Visited Local 5x5, paths 16-20 | 80.0% +/- 1.0% |
+
+The visited-memory result improved longer-horizon reliability and reduced
+timeout/revisit behavior, but successful paths were less efficient. It does
+not show that visited memory eliminates partial observability or that the 5x5
+window is universally optimal.
+
 ## Project structure
 
 ```text
@@ -129,6 +179,19 @@ scripts/
 ├── train_dqn.py
 ├── run_dqn.py
 ├── evaluate.py
+├── run_local_observation_baseline.ps1
+├── run_local_multiseed.ps1
+├── run_size_generalization.ps1
+├── run_goal_normalization.ps1
+├── run_path_generalization.ps1
+├── run_horizon_control.ps1
+├── run_visited_memory.ps1
+├── summarize_local_multiseed.py
+├── summarize_size_generalization.py
+├── summarize_goal_normalization.py
+├── summarize_path_generalization.py
+├── summarize_horizon_control.py
+├── summarize_visited_memory.py
 └── summarize_results.py
 
 tests/
@@ -355,7 +418,7 @@ later dynamic-environment experiments.
 ### DQN
 
 The DQN supports either a full-map tensor with shape `3 x height x width`
-or a local occupancy window plus a two-value relative-goal vector. Full-map
+or a local observation plus a two-value relative-goal vector. Full-map
 observations contain:
 
 1. obstacle channel;
@@ -369,7 +432,10 @@ flattens this tensor and outputs four Q-values:
 Q(up), Q(down), Q(left), Q(right)
 ```
 
-The current model supports one fixed map shape per checkpoint.
+Full-map CNN checkpoints depend on the global map dimensions. Local-observation
+CNN checkpoints use a fixed local input window and can be evaluated on
+different global map dimensions when the observation and checkpoint
+configuration are compatible.
 
 Training and evaluation accept `--network mlp` or `--network cnn`. The default
 is `mlp`. The CNN is intentionally small:
@@ -386,11 +452,29 @@ Linear(4)
 ```
 
 The default is `--observation full`, preserving existing experiments. Local
-mode uses `--observation local --local-window-size 7` and provides a
-`(1, 7, 7)` obstacle-only occupancy window centered on the robot plus a
-two-value normalized relative goal vector. Out-of-map cells are obstacles,
-and obstacles outside the selected window are not exposed. Local mode
-currently requires `--network cnn`.
+mode uses `--observation local --local-window-size 5` or `7` and provides a
+robot-centered obstacle window plus a two-value normalized relative-goal
+vector. Out-of-map cells are obstacles, and obstacles outside the selected
+window are not exposed. Local mode requires `--network cnn`.
+
+The final memoryless Local 5x5 representation is:
+
+```text
+1 x 5 x 5 local obstacle occupancy
++ 2-D relative goal vector
+```
+
+The visited-memory variant adds one local channel:
+
+```text
+Channel 0: 5x5 obstacle occupancy
+Channel 1: 5x5 projection of previously visited cells
++ 2-D relative goal vector
+```
+
+The visited set is maintained internally by the agent, but only cells inside
+the current local window are exposed. The policy never receives a global
+obstacle map, global visited map, optimal path, or A* information.
 
 Both observation modes use the same replay buffer, reward,
 epsilon schedule, target-network update, and checkpoint interface. Training
@@ -502,17 +586,33 @@ validation run:
 uv run python scripts/evaluate.py --agent both --height 10 --width 10 --episodes 100 --seed 8 --task-seed 9 --max-steps 120 --model-path models/pool-best.pt --layouts-path data/validation/layouts.pkl --output results/validation.csv
 ```
 
-## Development roadmap
+## Reproducing the final experiments
 
-1. Full-map unseen-map baseline — completed.
-2. Local observation implementation.
-3. Full-map versus local-observation comparison.
-4. Reward shaping and loop-mitigation experiments.
-5. Prioritized Experience Replay.
-6. Multi-step returns.
-7. Larger-map generalization with a fixed local sensor.
-8. Dynamic obstacles if time remains.
+The final experiment runners use frozen datasets and skip valid existing
+outputs. The main entry points are:
 
-Do not interpret success on one fixed map as generalization. The fixed-map
-experiment only establishes that the current DQN pipeline can learn a simple
-static navigation task.
+```text
+run_local_observation_baseline.ps1
+run_local_multiseed.ps1
+run_size_generalization.ps1
+run_goal_normalization.ps1
+run_horizon_control.ps1
+run_visited_memory.ps1
+```
+
+Their summaries are produced by the corresponding
+`summarize_*.py` scripts in `scripts/`. The important frozen result families
+are `results/local-baseline/`, `results/local-visited/`,
+`results/size-generalization/`, `results/goal-normalization/`,
+`results/path-generalization/`, and `results/horizon-control/`.
+
+## Limitations
+
+- Environments are discrete static occupancy grids.
+- Movement is limited to four discrete actions.
+- Experiments mainly use obstacle probability 0.1.
+- Local perception is simulated rather than produced by real sensors.
+- The relative goal direction is directly available to the agent.
+- Visited memory assumes localization sufficient to track visited grid cells.
+- Dynamic obstacles are not evaluated.
+- Results should not be interpreted as direct real-robot performance.
