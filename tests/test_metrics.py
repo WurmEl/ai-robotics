@@ -1,4 +1,6 @@
 import csv
+import subprocess
+import sys
 
 from navigation.evaluation.metrics import (
     EpisodeMetrics,
@@ -63,3 +65,21 @@ def test_trajectory_statistics_detects_ab_loop_without_counting_collisions():
     assert revisits == 2
     assert unique_positions == 2
     assert ratio == 2 / 4
+
+
+def test_summary_reports_missing_loop_metrics_as_nan(tmp_path):
+    path = tmp_path / "old.csv"
+    path.write_text(
+        "agent,success,collisions,steps,path_length,optimal_path_length,"
+        "mean_decision_time,cumulative_reward\n"
+        "dqn,True,0,3,3,3,0.1,1\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [sys.executable, "scripts/summarize_results.py", "--input", str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert "nan" in result.stdout.lower()

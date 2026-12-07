@@ -26,8 +26,16 @@ def summarize_agent(rows: list[dict[str, str]]) -> dict[str, float]:
         "path_ratio": mean(overheads) if overheads else float("nan"),
         "decision_ms": 1000 * mean(float(row["mean_decision_time"]) for row in rows),
         "reward": mean(float(row["cumulative_reward"]) for row in rows),
-        "revisits": mean(float(row.get("revisit_count", 0)) for row in rows),
-        "unique_ratio": mean(float(row.get("unique_position_ratio", 0)) for row in rows),
+        "revisits": (
+            mean(float(row["revisit_count"]) for row in rows)
+            if rows and "revisit_count" in rows[0]
+            else float("nan")
+        ),
+        "unique_ratio": (
+            mean(float(row["unique_position_ratio"]) for row in rows)
+            if rows and "unique_position_ratio" in rows[0]
+            else float("nan")
+        ),
     }
 
 

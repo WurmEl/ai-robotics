@@ -198,7 +198,7 @@ class DQNAgent:
         return self.target_network(observations)
 
     def select_action(self, state: GridWorldState, *, explore: bool = True) -> Action:
-        """Select an action from the configured observation."""
+        """Select an action from the configured full-map or local observation."""
         if explore:
             choose_randomly = self._rng.random() < self.epsilon
             self.exploration_steps += 1
@@ -335,6 +335,12 @@ class DQNAgent:
             raise ValueError(
                 f"Checkpoint dueling={checkpoint_dueling} does not match "
                 f"agent dueling={self.dueling}."
+            )
+        checkpoint_double_dqn = bool(checkpoint.get("double_dqn", False))
+        if checkpoint_double_dqn != self.double_dqn:
+            raise ValueError(
+                f"checkpoint double_dqn={checkpoint_double_dqn} does not match "
+                f"agent double_dqn={self.double_dqn}."
             )
         self.q_network.load_state_dict(checkpoint["q_network"])
         self.target_network.load_state_dict(checkpoint["target_network"])

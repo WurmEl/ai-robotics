@@ -40,7 +40,6 @@ Not implemented yet:
 
 - dynamic or moving obstacles;
 - full-map versus local-observation comparison;
-- dynamic or moving obstacles;
 
 ## Project structure
 

@@ -617,6 +617,28 @@ foreach ($File in $EvaluationFiles) {
         Measure-Object -Average
     ).Average
 
+    if ($Rows[0].PSObject.Properties.Name -contains "revisit_count") {
+        $MeanRevisits = (
+            $Rows |
+            ForEach-Object { [double]$_.revisit_count } |
+            Measure-Object -Average
+        ).Average
+    }
+    else {
+        $MeanRevisits = [double]::NaN
+    }
+
+    if ($Rows[0].PSObject.Properties.Name -contains "unique_position_ratio") {
+        $MeanUniquePositionRatio = (
+            $Rows |
+            ForEach-Object { [double]$_.unique_position_ratio } |
+            Measure-Object -Average
+        ).Average
+    }
+    else {
+        $MeanUniquePositionRatio = [double]::NaN
+    }
+
 
     $MeanEpisodeRuntimeMs = (
         $Rows |
@@ -671,6 +693,16 @@ foreach ($File in $EvaluationFiles) {
         MeanDecisionMs = [math]::Round(
             $MeanDecisionMs,
             6
+        )
+
+        MeanRevisits = [math]::Round(
+            $MeanRevisits,
+            3
+        )
+
+        MeanUniquePositionRatio = [math]::Round(
+            $MeanUniquePositionRatio,
+            4
         )
 
         MeanEpisodeRuntimeMs = [math]::Round(

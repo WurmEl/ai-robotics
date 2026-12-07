@@ -255,6 +255,16 @@ def test_legacy_checkpoint_defaults_new_metadata_to_vanilla(tmp_path):
     assert restored.dueling is False
 
 
+def test_checkpoint_rejects_mismatched_double_dqn_setting(tmp_path):
+    agent = DQNAgent((2, 2), double_dqn=True, seed=4)
+    path = tmp_path / "double.pt"
+    agent.save(path)
+
+    restored = DQNAgent((2, 2), double_dqn=False, seed=9)
+    with pytest.raises(ValueError, match="double_dqn=True"):
+        restored.load(path)
+
+
 def test_local_dqn_batches_replay_and_round_trips_checkpoint(tmp_path):
     env = GridWorldEnv(np.zeros((5, 5), dtype=np.int8), (0, 0), (4, 4))
     agent = DQNAgent(
