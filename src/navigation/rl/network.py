@@ -136,12 +136,13 @@ class LocalCNNQNetwork(nn.Module):
         window_size: int,
         n_actions: int = 4,
         hidden_size: int = 128,
+        input_channels: int = 1,
     ) -> None:
         super().__init__()
-        if window_size <= 0 or n_actions <= 0 or hidden_size <= 0:
+        if window_size <= 0 or n_actions <= 0 or hidden_size <= 0 or input_channels <= 0:
             raise ValueError("Network dimensions must be positive.")
         self.features = nn.Sequential(
-            nn.Conv2d(1, 32, kernel_size=3, padding=1),
+            nn.Conv2d(input_channels, 32, kernel_size=3, padding=1),
             nn.ReLU(),
             nn.Conv2d(32, 64, kernel_size=3, padding=1),
             nn.ReLU(),

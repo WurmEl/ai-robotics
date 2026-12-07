@@ -166,6 +166,7 @@ def main() -> None:
     parser.add_argument("--network", choices=("mlp", "cnn"), default="mlp")
     parser.add_argument("--observation", choices=("full", "local"), default="full")
     parser.add_argument("--local-architecture", choices=("standard", "pooled"), default="standard")
+    parser.add_argument("--local-memory", choices=("none", "visited"), default="none")
     parser.add_argument("--local-window-size", type=int, default=7)
     parser.add_argument("--double-dqn", action="store_true")
     parser.add_argument("--dueling", action="store_true")
@@ -262,6 +263,7 @@ def main() -> None:
         observation_mode=args.observation,
         local_window_size=args.local_window_size,
         local_architecture=args.local_architecture,
+        local_memory=args.local_memory,
     )
     max_steps = args.max_steps if args.max_steps is not None else args.height * args.width * 4
 

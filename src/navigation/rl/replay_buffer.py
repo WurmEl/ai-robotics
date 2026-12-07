@@ -41,6 +41,7 @@ class ReplayBuffer:
                 return LocalObservation(
                     occupancy=observation.occupancy.copy(),
                     goal_vector=observation.goal_vector.copy(),
+                    goal_scale_clipped=observation.goal_scale_clipped,
                 )
             return observation.copy()
 

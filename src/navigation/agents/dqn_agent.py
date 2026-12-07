@@ -84,6 +84,7 @@ class DQNAgent:
         observation_mode: str = "full",
         local_window_size: int = 7,
         local_architecture: str = "standard",
+        local_memory: str = "none",
         local_goal_normalization: str = "map",
         local_goal_map_shape: tuple[int, int] | None = None,
     ) -> None:
@@ -105,6 +106,12 @@ class DQNAgent:
             raise ValueError("observation_mode='local' requires network='cnn'.")
         if local_architecture not in ("standard", "pooled"):
             raise ValueError("local_architecture must be 'standard' or 'pooled'.")
+        if local_memory not in ("none", "visited"):
+            raise ValueError("local_memory must be 'none' or 'visited'.")
+        if observation_mode != "local" and local_memory != "none":
+            raise ValueError("local_memory requires observation_mode='local'.")
+        if local_memory == "visited" and (local_architecture != "standard" or dueling):
+            raise ValueError("visited memory requires the standard local CNN architecture.")
         if observation_mode != "local" and local_architecture != "standard":
             raise ValueError("local_architecture='pooled' requires observation_mode='local'.")
         if local_window_size <= 0 or local_window_size % 2 == 0:
@@ -120,6 +127,7 @@ class DQNAgent:
                 local_window_size,
                 goal_normalization=local_goal_normalization,
                 normalization_map_shape=local_goal_map_shape,
+                local_memory=local_memory,
             )
         )
         self.map_shape = map_shape
@@ -127,6 +135,9 @@ class DQNAgent:
         self.observation_mode = observation_mode
         self.local_window_size = local_window_size
         self.local_architecture = local_architecture
+        self.local_memory = local_memory
+        self._visited_positions: set[tuple[int, int]] = set()
+        self._last_observation: np.ndarray | LocalObservation | None = None
         observation_size = int(np.prod(self.observation_shape))
         self.device = torch.device(device)
 
@@ -146,7 +157,11 @@ class DQNAgent:
                         local_window_size,
                         hidden_size=hidden_sizes[0],
                     )
-                return LocalCNNQNetwork(local_window_size, hidden_size=hidden_sizes[0])
+                return LocalCNNQNetwork(
+                    local_window_size,
+                    hidden_size=hidden_sizes[0],
+                    input_channels=2 if local_memory == "visited" else 1,
+                )
             if dueling:
                 return DuelingCNNQNetwork(self.observation_shape, hidden_size=hidden_sizes[0])
             return CNNQNetwork(self.observation_shape, hidden_size=hidden_sizes[0])
@@ -174,7 +189,27 @@ class DQNAgent:
         self._rng = np.random.default_rng(seed)
 
     def _encode(self, state: GridWorldState) -> np.ndarray | LocalObservation:
-        return self.encoder.encode(state)
+        if self.observation_mode == "full":
+            return self.encoder.encode(state)
+        if not isinstance(self.encoder, LocalObservationEncoder):
+            raise TypeError("Local observation mode requires a local observation encoder.")
+        if state.steps == 0 or not self._visited_positions:
+            self._visited_positions = {state.position}
+        elif self.local_memory == "visited":
+            self._visited_positions.add(state.position)
+        return self.encoder.encode(
+            state,
+            self._visited_positions if self.local_memory == "visited" else None,
+        )
+
+    def reset_episode(self, state: GridWorldState) -> None:
+        """Reset agent-side visited memory for a new episode."""
+        self._visited_positions = {state.position}
+        self._last_observation = None
+
+    def get_observation(self, state: GridWorldState) -> np.ndarray | LocalObservation:
+        """Encode the current state using the agent's episode memory."""
+        return self._encode(state)
 
     def _batch_observations(
         self,
@@ -221,6 +256,8 @@ class DQNAgent:
 
     def select_action(self, state: GridWorldState, *, explore: bool = True) -> Action:
         """Select an action from the configured full-map or local observation."""
+        observation = self._encode(state)
+        self._last_observation = observation
         if explore:
             choose_randomly = self._rng.random() < self.epsilon
             self.exploration_steps += 1
@@ -229,9 +266,9 @@ class DQNAgent:
             if choose_randomly:
                 return Action(int(self._rng.integers(len(Action))))
 
-        observation = self._batch_observations([self._encode(state)])
+        batched_observation = self._batch_observations([observation])
         with torch.no_grad():
-            action_index = int(self._q_values(observation).argmax(dim=1).item())
+            action_index = int(self._q_values(batched_observation).argmax(dim=1).item())
         return Action(action_index)
 
     def q_values(self, state: GridWorldState) -> np.ndarray:
@@ -250,12 +287,16 @@ class DQNAgent:
         terminated: bool | None = None,
     ) -> None:
         """Encode and store one transition from the shared environment."""
+        observation = self._last_observation
+        if observation is None:
+            observation = self._encode(state)
+        next_observation = self._encode(next_state)
         self.replay_buffer.add(
             Transition(
-                observation=self._encode(state),
+                observation=observation,
                 action=int(action),
                 reward=float(reward),
-                next_observation=self._encode(next_state),
+                next_observation=next_observation,
                 done=bool(done),
                 terminated=bool(done) if terminated is None else bool(terminated),
             )
@@ -326,6 +367,7 @@ class DQNAgent:
             "observation_mode": self.observation_mode,
             "local_window_size": self.local_window_size,
             "local_architecture": self.local_architecture,
+            "local_memory": self.local_memory,
         }
         if metadata is not None:
             checkpoint.update(metadata)
@@ -337,6 +379,7 @@ class DQNAgent:
         checkpoint_observation_mode = checkpoint.get("observation_mode", "full")
         checkpoint_window_size = int(checkpoint.get("local_window_size", 7))
         checkpoint_architecture = checkpoint.get("local_architecture", "standard")
+        checkpoint_memory = checkpoint.get("local_memory", "none")
         if checkpoint_observation_mode != self.observation_mode:
             raise ValueError(
                 f"checkpoint observation_mode={checkpoint_observation_mode!r} does not match "
@@ -351,6 +394,11 @@ class DQNAgent:
             raise ValueError(
                 f"checkpoint local_architecture={checkpoint_architecture!r} does not match "
                 f"agent local_architecture={self.local_architecture!r}."
+            )
+        if checkpoint_memory != self.local_memory:
+            raise ValueError(
+                f"checkpoint local_memory={checkpoint_memory!r} does not match "
+                f"agent local_memory={self.local_memory!r}."
             )
         if self.observation_mode == "full" and tuple(checkpoint["map_shape"]) != self.map_shape:
             raise ValueError(

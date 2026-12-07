@@ -71,6 +71,30 @@ def test_map_and_training_scale_match_on_training_map():
     assert not training_observation.goal_scale_clipped
 
 
+def test_visited_channel_projects_only_visible_cells_and_marks_current_cell():
+    grid = np.zeros((5, 5), dtype=np.int8)
+    env = GridWorldEnv(grid, (0, 0), (4, 4))
+    observation = LocalObservationEncoder((5, 5), 5, local_memory="visited").encode(
+        env.get_state(),
+        {(0, 0), (0, 1), (4, 4)},
+    )
+
+    assert observation.occupancy.shape == (2, 5, 5)
+    assert observation.occupancy[1, 2, 2] == 1.0
+    assert observation.occupancy[1, 2, 3] == 1.0
+    assert observation.occupancy[1, 4, 4] == 0.0
+    assert observation.occupancy[1, 0, 0] == 0.0
+
+
+def test_memoryless_encoder_remains_one_channel():
+    grid = np.zeros((5, 5), dtype=np.int8)
+    env = GridWorldEnv(grid, (2, 2), (4, 4))
+
+    observation = LocalObservationEncoder((5, 5), 5).encode(env.get_state())
+
+    assert observation.occupancy.shape == (1, 5, 5)
+
+
 @pytest.mark.parametrize("window_size", [0, 4, 6])
 def test_local_encoder_rejects_nonpositive_or_even_window(window_size):
     with pytest.raises(ValueError, match="positive odd integer"):

@@ -91,6 +91,18 @@ horizon even when the 10x10 goal representation cannot clip, while detour
 groups above 1.2 were too small for strong conclusions. Results are stored
 under `results/horizon-control/`.
 
+The visited-memory baseline was then trained separately with the same
+10x10/pool50 curriculum and three agent seeds. It adds only a second
+robot-centered 5x5 channel marking previously visited cells; the global
+visited map is never exposed. Visited memory achieved 83.0% +/- 3.1% on the
+normal unseen benchmark and 80.0% +/- 1.0% on 16-20-step horizon-control
+tasks, compared with 82.3% +/- 6.2% and 70.1% +/- 5.0% for the existing
+memoryless baseline. Horizon-control failure revisits fell from 110.6 to
+106.8 on average and failure unique-position ratio rose from 0.086 to 0.117,
+indicating fewer severe loops and more exploration before timeout. The
+visited models and comparisons are stored under `models/local-visited/` and
+`results/local-visited/`.
+
 ## Project structure
 
 ```text

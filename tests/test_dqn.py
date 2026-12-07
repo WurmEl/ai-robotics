@@ -360,6 +360,60 @@ def test_local_dqn_batches_replay_and_round_trips_checkpoint(tmp_path):
     assert restored.local_window_size == 7
 
 
+def test_visited_memory_updates_resets_and_replay_preserves_channels():
+    grid = np.zeros((5, 5), dtype=np.int8)
+    env = GridWorldEnv(grid, (2, 2), (4, 4))
+    agent = DQNAgent(
+        (5, 5),
+        network="cnn",
+        observation_mode="local",
+        local_window_size=5,
+        local_memory="visited",
+        seed=8,
+    )
+
+    state = env.reset()
+    action = agent.select_action(state, explore=False)
+    initial = agent._last_observation
+    next_state, reward, done, info = env.step(3)
+    agent.observe(state, action, reward, next_state, done, bool(info["terminated"]))
+
+    assert initial is not None
+    assert initial.occupancy.shape == (2, 5, 5)
+    stored = agent.replay_buffer.sample(1)[0]
+    assert stored.observation.occupancy[1, 2, 2] == 1.0
+    assert stored.next_observation.occupancy[1, 2, 1] == 1.0
+    assert stored.next_observation.occupancy[1, 2, 2] == 1.0
+
+    agent.reset_episode(state)
+    reset_observation = agent.get_observation(state)
+    assert reset_observation.occupancy[1, 2, 3] == 0.0
+
+
+def test_visited_memory_network_and_checkpoint_mode_validation(tmp_path):
+    memoryless = DQNAgent(
+        (5, 5),
+        network="cnn",
+        observation_mode="local",
+        local_window_size=5,
+    )
+    visited = DQNAgent(
+        (5, 5),
+        network="cnn",
+        observation_mode="local",
+        local_window_size=5,
+        local_memory="visited",
+    )
+    assert sum(parameter.numel() for parameter in memoryless.q_network.parameters()) == 224516
+    assert sum(parameter.numel() for parameter in visited.q_network.parameters()) == 224804
+    assert visited.q_network(torch.zeros(2, 2, 5, 5), torch.zeros(2, 2)).shape == (2, 4)
+
+    path = tmp_path / "visited.pt"
+    visited.save(path)
+    with pytest.raises(ValueError, match="local_memory='visited'"):
+        memoryless.load(path)
+
+
 def test_pooled_local_networks_have_equal_capacity_and_valid_shapes():
     five = PooledLocalCNNQNetwork(5)
     seven = PooledLocalCNNQNetwork(7)

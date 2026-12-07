@@ -13,8 +13,8 @@ import torch
 from navigation.agents.astar_agent import AStarAgent
 from navigation.agents.dqn_agent import DQNAgent
 from navigation.agents.imitation_agent import ImitationAgent
-from navigation.agents.observation import LocalObservationEncoder
-from navigation.env.grid_world import Action, GridWorldEnv
+from navigation.agents.observation import LocalObservation, LocalObservationEncoder
+from navigation.env.grid_world import Action, GridWorldEnv, GridWorldState
 from navigation.env.map_generator import (
     MapData,
     bfs_distance,
@@ -55,6 +55,7 @@ def evaluate_episode(
     task_seed: int | None = None,
     goal_normalization: str = "map",
     local_encoder: LocalObservationEncoder | None = None,
+    observation_provider: Callable[[GridWorldState], LocalObservation] | None = None,
 ) -> EpisodeMetrics:
     grid, start, goal = map_data
     optimal_path_length = bfs_distance(grid, start, goal)
@@ -64,7 +65,15 @@ def evaluate_episode(
     env = GridWorldEnv(grid, start, goal, max_steps=max_steps)
     manhattan_distance = abs(goal[0] - start[0]) + abs(goal[1] - start[1])
     state = env.reset()
-    initial_observation = local_encoder.encode(state) if local_encoder is not None else None
+
+    def encode_local(current_state: GridWorldState) -> LocalObservation | None:
+        if observation_provider is not None:
+            return observation_provider(current_state)
+        if local_encoder is not None:
+            return local_encoder.encode(current_state)
+        return None
+
+    initial_observation = encode_local(state)
     clipped_observation_steps = 0
     goal_observation_steps = 0
     decision_times: list[float] = []
@@ -74,7 +83,7 @@ def evaluate_episode(
     episode_started = time.perf_counter()
 
     while not env.done:
-        current_observation = local_encoder.encode(state) if local_encoder is not None else None
+        current_observation = encode_local(state)
         if current_observation is not None:
             goal_observation_steps += 1
             clipped_observation_steps += int(current_observation.goal_scale_clipped)
@@ -167,6 +176,7 @@ def main() -> None:
     parser.add_argument("--network", choices=("mlp", "cnn"), default="mlp")
     parser.add_argument("--observation", choices=("full", "local"), default="full")
     parser.add_argument("--local-architecture", choices=("standard", "pooled"), default="standard")
+    parser.add_argument("--local-memory", choices=("none", "visited"), default="none")
     parser.add_argument(
         "--local-goal-normalization",
         choices=("map", "training-scale"),
@@ -245,6 +255,7 @@ def main() -> None:
             observation_mode=args.observation,
             local_window_size=args.local_window_size,
             local_architecture=args.local_architecture,
+            local_memory=args.local_memory,
             local_goal_normalization=args.local_goal_normalization,
             local_goal_map_shape=checkpoint_map_shape,
         )
@@ -282,10 +293,9 @@ def main() -> None:
                 agent_seed=agent_seed,
                 task_seed=task_seed,
                 goal_normalization=args.local_goal_normalization,
-                local_encoder=(
-                    dqn.encoder
-                    if dqn is not None and isinstance(dqn.encoder, LocalObservationEncoder)
-                    else None
+                local_encoder=None,
+                observation_provider=(
+                    dqn.get_observation if dqn is not None and args.observation == "local" else None
                 ),
             )
             results.append(result)
