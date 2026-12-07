@@ -551,9 +551,35 @@ def main() -> None:
 
             if validation and validation["validation_success_rate"] > best_validation:
                 best_validation = validation["validation_success_rate"]
-                agent.save(best_path)
+                agent.save(
+                    best_path,
+                    metadata={
+                        "episode": episode,
+                        "environment_steps": environment_steps,
+                        "gradient_updates": agent.updates,
+                        "validation_success_rate": validation["validation_success_rate"],
+                        "validation_timeout_rate": validation["validation_timeout_rate"],
+                        "validation_path_ratio": validation["validation_mean_path_ratio"],
+                    },
+                )
             if episode % args.checkpoint_interval == 0 or episode == args.episodes:
-                agent.save(latest_path)
+                agent.save(
+                    latest_path,
+                    metadata={
+                        "episode": episode,
+                        "environment_steps": environment_steps,
+                        "gradient_updates": agent.updates,
+                        **(
+                            {
+                                "validation_success_rate": validation["validation_success_rate"],
+                                "validation_timeout_rate": validation["validation_timeout_rate"],
+                                "validation_path_ratio": validation["validation_mean_path_ratio"],
+                            }
+                            if validation
+                            else {}
+                        ),
+                    },
+                )
             if validation:
                 print(
                     f"Episode {episode}/{args.episodes} | "

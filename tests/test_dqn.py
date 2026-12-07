@@ -265,6 +265,29 @@ def test_checkpoint_rejects_mismatched_double_dqn_setting(tmp_path):
         restored.load(path)
 
 
+def test_checkpoint_save_preserves_training_metadata(tmp_path):
+    agent = DQNAgent((2, 2), seed=4)
+    path = tmp_path / "metadata.pt"
+
+    agent.save(
+        path,
+        metadata={
+            "episode": 100,
+            "environment_steps": 250,
+            "gradient_updates": 50,
+            "validation_success_rate": 0.75,
+            "validation_timeout_rate": 0.25,
+            "validation_path_ratio": 1.1,
+        },
+    )
+
+    checkpoint = torch.load(path, map_location="cpu")
+    assert checkpoint["episode"] == 100
+    assert checkpoint["environment_steps"] == 250
+    assert checkpoint["gradient_updates"] == 50
+    assert checkpoint["validation_success_rate"] == 0.75
+
+
 def test_local_dqn_batches_replay_and_round_trips_checkpoint(tmp_path):
     env = GridWorldEnv(np.zeros((5, 5), dtype=np.int8), (0, 0), (4, 4))
     agent = DQNAgent(

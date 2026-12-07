@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
@@ -283,26 +284,30 @@ class DQNAgent:
             self.target_network.load_state_dict(self.q_network.state_dict())
         return float(loss.item())
 
-    def save(self, path: str | Path) -> None:
+    def save(
+        self,
+        path: str | Path,
+        metadata: Mapping[str, object] | None = None,
+    ) -> None:
         """Save network parameters and the fixed map shape."""
         model_path = Path(path)
         model_path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save(
-            {
-                "map_shape": self.map_shape,
-                "q_network": self.q_network.state_dict(),
-                "target_network": self.target_network.state_dict(),
-                "epsilon": self.epsilon,
-                "exploration_steps": self.exploration_steps,
-                "updates": self.updates,
-                "network": self.network,
-                "double_dqn": self.double_dqn,
-                "dueling": self.dueling,
-                "observation_mode": self.observation_mode,
-                "local_window_size": self.local_window_size,
-            },
-            model_path,
-        )
+        checkpoint = {
+            "map_shape": self.map_shape,
+            "q_network": self.q_network.state_dict(),
+            "target_network": self.target_network.state_dict(),
+            "epsilon": self.epsilon,
+            "exploration_steps": self.exploration_steps,
+            "updates": self.updates,
+            "network": self.network,
+            "double_dqn": self.double_dqn,
+            "dueling": self.dueling,
+            "observation_mode": self.observation_mode,
+            "local_window_size": self.local_window_size,
+        }
+        if metadata is not None:
+            checkpoint.update(metadata)
+        torch.save(checkpoint, model_path)
 
     def load(self, path: str | Path) -> None:
         """Load a saved model, rejecting checkpoints for different map sizes."""

@@ -1,5 +1,6 @@
 param(
     [int]$LocalWindowSize = 7,
+    [int]$AgentSeed = 7,
     [switch]$Force
 )
 
@@ -12,7 +13,6 @@ $PoolSize = 50
 $ValidationSize = 100
 $ObstacleProbability = 0.1
 $DataSeed = 123
-$AgentSeed = 7
 $TaskSeed = 123
 $TestTaskSeed = 1001
 $MaxSteps = 120
@@ -114,9 +114,14 @@ $commonTrain = @(
 )
 
 $configs = @(
-    @{ Name = "full-cnn-seed7"; Observation = "full"; Window = $null },
-    @{ Name = "local$LocalWindowSize-cnn-seed7"; Observation = "local"; Window = "$LocalWindowSize" }
+    @{ Name = "local$LocalWindowSize-cnn-seed$AgentSeed"; Observation = "local"; Window = "$LocalWindowSize" }
 )
+if ($AgentSeed -eq 7) {
+    $configs = @(
+        @{ Name = "full-cnn-seed7"; Observation = "full"; Window = $null },
+        $configs[0]
+    )
+}
 
 foreach ($config in $configs) {
     $model = "$ModelDir/$($config.Name).pt"
@@ -159,71 +164,30 @@ foreach ($config in $configs) {
     }
 }
 
-$fullBest = "$ModelDir/full-cnn-seed7-best.pt"
-$fullTraining = "$ResultsDir/full-cnn-seed7-training.csv"
-$fullEvaluation = "$ResultsDir/full-cnn-seed7-test.csv"
-if (-not (Test-Path -LiteralPath $fullBest) -or
-    -not (Test-Path -LiteralPath $fullTraining) -or
-    -not (Test-Path -LiteralPath $fullEvaluation)) {
-    throw "Existing full-cnn-seed7 baseline artifacts are required before comparison."
-}
-Validate-Checkpoint $fullBest "full" 7
-
-$local7Best = "$ModelDir/local7-cnn-seed7-best.pt"
-$local7Training = "$ResultsDir/local7-cnn-seed7-training.csv"
-$local7Evaluation = "$ResultsDir/local7-cnn-seed7-test.csv"
-$requestedLocalName = "local$LocalWindowSize-cnn-seed7"
+$requestedLocalName = "local$LocalWindowSize-cnn-seed$AgentSeed"
 $requestedLocalBest = "$ModelDir/$requestedLocalName-best.pt"
 $requestedLocalTraining = "$ResultsDir/$requestedLocalName-training.csv"
 $requestedLocalEvaluation = "$ResultsDir/$requestedLocalName-test.csv"
-if ($LocalWindowSize -ne 7 -and
-    (-not (Test-Path -LiteralPath $local7Best) -or
-     -not (Test-Path -LiteralPath $local7Training) -or
-     -not (Test-Path -LiteralPath $local7Evaluation))) {
-    throw "Existing local7-cnn-seed7 baseline artifacts are required for a three-way comparison."
-}
-if ($LocalWindowSize -ne 7) {
-    Validate-Checkpoint $local7Best "local" 7
-}
+Validate-Checkpoint $requestedLocalBest "local" $LocalWindowSize
 
-$comparisonLocalEvaluation = $requestedLocalEvaluation
-$comparisonLocalTraining = $requestedLocalTraining
-$comparisonLocalModel = $requestedLocalBest
-$comparisonLocalLabel = "Local $LocalWindowSize`x$LocalWindowSize CNN"
-$additionalEvaluation = $null
-$additionalTraining = $null
-$additionalModel = $null
-$additionalLabel = $null
-if ($LocalWindowSize -ne 7) {
-    $comparisonLocalEvaluation = $local7Evaluation
-    $comparisonLocalTraining = $local7Training
-    $comparisonLocalModel = $local7Best
-    $comparisonLocalLabel = "Local 7x7 CNN"
-    $additionalEvaluation = $requestedLocalEvaluation
-    $additionalTraining = $requestedLocalTraining
-    $additionalModel = $requestedLocalBest
-    $additionalLabel = "Local $LocalWindowSize`x$LocalWindowSize CNN"
+if ($AgentSeed -eq 7) {
+    $fullBest = "$ModelDir/full-cnn-seed7-best.pt"
+    $fullTraining = "$ResultsDir/full-cnn-seed7-training.csv"
+    $fullEvaluation = "$ResultsDir/full-cnn-seed7-test.csv"
+    if (-not (Test-Path -LiteralPath $fullBest) -or
+        -not (Test-Path -LiteralPath $fullTraining) -or
+        -not (Test-Path -LiteralPath $fullEvaluation)) {
+        throw "Existing full-cnn-seed7 baseline artifacts are required before comparison."
+    }
+    Validate-Checkpoint $fullBest "full" 7
+    & uv run python scripts/compare_local_baseline.py `
+        --full-evaluation $fullEvaluation `
+        --full-training $fullTraining `
+        --full-model $fullBest `
+        --local-evaluation $requestedLocalEvaluation `
+        --local-training $requestedLocalTraining `
+        --local-model $requestedLocalBest `
+        --local-label "Local $LocalWindowSize`x$LocalWindowSize CNN" `
+        --output "$ResultsDir/comparison.csv"
+    Check-Exit "Baseline comparison"
 }
-
-$comparisonArguments = @(
-    "scripts/compare_local_baseline.py",
-    "--full-evaluation", $fullEvaluation,
-    "--full-training", $fullTraining,
-    "--full-model", $fullBest,
-    "--local-evaluation", $comparisonLocalEvaluation,
-    "--local-training", $comparisonLocalTraining,
-    "--local-model", $comparisonLocalModel,
-    "--local-label", $comparisonLocalLabel,
-    "--output", "$ResultsDir/comparison.csv"
-)
-if ($LocalWindowSize -ne 7) {
-    $comparisonArguments += @(
-        "--additional-evaluation", $additionalEvaluation,
-        "--additional-training", $additionalTraining,
-        "--additional-model", $additionalModel,
-        "--additional-label", $additionalLabel
-    )
-}
-
-& uv run python @comparisonArguments
-Check-Exit "Baseline comparison"
