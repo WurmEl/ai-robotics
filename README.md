@@ -36,10 +36,17 @@ The current DQN sanity check learns a fixed 5x5 map and can reach the goal
 greedily after training. This is an overfitting/debugging milestone, not
 evidence that DQN generalizes to unseen maps.
 
+Completed:
+
+- full-map versus 7x7 local-observation seed-7 baseline.
+- local sensor-size comparison (7x7 versus 5x5, seed 7).
+
 Not implemented yet:
 
-- dynamic or moving obstacles;
-- full-map versus local-observation comparison;
+- multi-seed confirmation;
+- local-policy improvements;
+- larger-map experiments;
+- dynamic or moving obstacles.
 
 ## Project structure
 

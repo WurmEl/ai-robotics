@@ -63,6 +63,21 @@ print(f"{path}: layouts={len(layouts)} shape=({height}, {width}) obstacle_rate={
     Check-Exit "Layout validation: $Path"
 }
 
+function Validate-Checkpoint([string]$Path, [string]$Observation, [int]$Window) {
+    $code = @'
+import sys, torch
+checkpoint = torch.load(sys.argv[1], map_location="cpu")
+if checkpoint.get("network") != "cnn":
+    raise SystemExit(f"{sys.argv[1]} is not a CNN checkpoint")
+if checkpoint.get("observation_mode", "full") != sys.argv[2]:
+    raise SystemExit(f"{sys.argv[1]} has an incompatible observation mode")
+if int(checkpoint.get("local_window_size", 7)) != int(sys.argv[3]):
+    raise SystemExit(f"{sys.argv[1]} has an incompatible local window size")
+'@
+    $code | & uv run python - $Path $Observation $Window
+    Check-Exit "Checkpoint validation: $Path"
+}
+
 Validate-Layouts $TrainLayouts $PoolSize
 Validate-Layouts $ValidationLayouts $ValidationSize
 Validate-Layouts $TestLayouts 500
@@ -100,7 +115,7 @@ $commonTrain = @(
 
 $configs = @(
     @{ Name = "full-cnn-seed7"; Observation = "full"; Window = $null },
-    @{ Name = "local7-cnn-seed7"; Observation = "local"; Window = "$LocalWindowSize" }
+    @{ Name = "local$LocalWindowSize-cnn-seed7"; Observation = "local"; Window = "$LocalWindowSize" }
 )
 
 foreach ($config in $configs) {
@@ -144,10 +159,71 @@ foreach ($config in $configs) {
     }
 }
 
-& uv run python scripts/compare_local_baseline.py `
-    --full-evaluation "$ResultsDir/full-cnn-seed7-test.csv" `
-    --local-evaluation "$ResultsDir/local7-cnn-seed7-test.csv" `
-    --full-training "$ResultsDir/full-cnn-seed7-training.csv" `
-    --local-training "$ResultsDir/local7-cnn-seed7-training.csv" `
-    --output "$ResultsDir/comparison.csv"
+$fullBest = "$ModelDir/full-cnn-seed7-best.pt"
+$fullTraining = "$ResultsDir/full-cnn-seed7-training.csv"
+$fullEvaluation = "$ResultsDir/full-cnn-seed7-test.csv"
+if (-not (Test-Path -LiteralPath $fullBest) -or
+    -not (Test-Path -LiteralPath $fullTraining) -or
+    -not (Test-Path -LiteralPath $fullEvaluation)) {
+    throw "Existing full-cnn-seed7 baseline artifacts are required before comparison."
+}
+Validate-Checkpoint $fullBest "full" 7
+
+$local7Best = "$ModelDir/local7-cnn-seed7-best.pt"
+$local7Training = "$ResultsDir/local7-cnn-seed7-training.csv"
+$local7Evaluation = "$ResultsDir/local7-cnn-seed7-test.csv"
+$requestedLocalName = "local$LocalWindowSize-cnn-seed7"
+$requestedLocalBest = "$ModelDir/$requestedLocalName-best.pt"
+$requestedLocalTraining = "$ResultsDir/$requestedLocalName-training.csv"
+$requestedLocalEvaluation = "$ResultsDir/$requestedLocalName-test.csv"
+if ($LocalWindowSize -ne 7 -and
+    (-not (Test-Path -LiteralPath $local7Best) -or
+     -not (Test-Path -LiteralPath $local7Training) -or
+     -not (Test-Path -LiteralPath $local7Evaluation))) {
+    throw "Existing local7-cnn-seed7 baseline artifacts are required for a three-way comparison."
+}
+if ($LocalWindowSize -ne 7) {
+    Validate-Checkpoint $local7Best "local" 7
+}
+
+$comparisonLocalEvaluation = $requestedLocalEvaluation
+$comparisonLocalTraining = $requestedLocalTraining
+$comparisonLocalModel = $requestedLocalBest
+$comparisonLocalLabel = "Local $LocalWindowSize`x$LocalWindowSize CNN"
+$additionalEvaluation = $null
+$additionalTraining = $null
+$additionalModel = $null
+$additionalLabel = $null
+if ($LocalWindowSize -ne 7) {
+    $comparisonLocalEvaluation = $local7Evaluation
+    $comparisonLocalTraining = $local7Training
+    $comparisonLocalModel = $local7Best
+    $comparisonLocalLabel = "Local 7x7 CNN"
+    $additionalEvaluation = $requestedLocalEvaluation
+    $additionalTraining = $requestedLocalTraining
+    $additionalModel = $requestedLocalBest
+    $additionalLabel = "Local $LocalWindowSize`x$LocalWindowSize CNN"
+}
+
+$comparisonArguments = @(
+    "scripts/compare_local_baseline.py",
+    "--full-evaluation", $fullEvaluation,
+    "--full-training", $fullTraining,
+    "--full-model", $fullBest,
+    "--local-evaluation", $comparisonLocalEvaluation,
+    "--local-training", $comparisonLocalTraining,
+    "--local-model", $comparisonLocalModel,
+    "--local-label", $comparisonLocalLabel,
+    "--output", "$ResultsDir/comparison.csv"
+)
+if ($LocalWindowSize -ne 7) {
+    $comparisonArguments += @(
+        "--additional-evaluation", $additionalEvaluation,
+        "--additional-training", $additionalTraining,
+        "--additional-model", $additionalModel,
+        "--additional-label", $additionalLabel
+    )
+}
+
+& uv run python @comparisonArguments
 Check-Exit "Baseline comparison"
