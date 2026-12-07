@@ -364,6 +364,31 @@ def test_local_checkpoint_rejects_mismatched_architecture(tmp_path):
         standard.load(path)
 
 
+def test_local_checkpoint_loads_across_map_sizes_but_full_map_does_not(tmp_path):
+    local_path = tmp_path / "local.pt"
+    local = DQNAgent(
+        (10, 10),
+        network="cnn",
+        observation_mode="local",
+        local_window_size=5,
+    )
+    local.save(local_path)
+    larger_local = DQNAgent(
+        (20, 20),
+        network="cnn",
+        observation_mode="local",
+        local_window_size=5,
+    )
+    larger_local.load(local_path)
+
+    full_path = tmp_path / "full.pt"
+    full = DQNAgent((10, 10), network="cnn")
+    full.save(full_path)
+    larger_full = DQNAgent((20, 20), network="cnn")
+    with pytest.raises(ValueError, match="map shape"):
+        larger_full.load(full_path)
+
+
 def test_local_observation_rejects_mlp_and_invalid_windows():
     with pytest.raises(ValueError, match="requires network='cnn'"):
         DQNAgent((5, 5), network="mlp", observation_mode="local")

@@ -41,12 +41,19 @@ Completed:
 - full-map versus 7x7 local-observation seed-7 baseline.
 - local sensor-size comparison (7x7 versus 5x5, seed 7).
 - multi-seed 5x5 versus 7x7 confirmation.
+- capacity-controlled 5x5 versus 7x7 diagnostic.
+- zero-shot Local 5x5 size generalization benchmark.
 
 Not implemented yet:
 
 - local-policy improvements;
-- larger-map experiments;
 - dynamic or moving obstacles.
+
+The standard Local 5x5 model is the selected local baseline for further
+generalization experiments. Capacity-controlled pooling substantially improved
+7x7 performance, but 5x5 remained strongest; pooled 7x7 downsamples spatial
+information, so the residual difference is not attributable to sensor range
+alone.
 
 ## Project structure
 

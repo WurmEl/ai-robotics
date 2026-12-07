@@ -127,6 +127,8 @@ def main() -> None:
     parser.add_argument("--dueling", action="store_true")
     parser.add_argument("--output", default="results/evaluation.csv")
     parser.add_argument("--max-steps", type=int, default=None)
+    parser.add_argument("--min-path-length", type=int, default=2)
+    parser.add_argument("--max-path-length", type=int, default=None)
     parser.add_argument(
         "--layouts-path",
         default=None,
@@ -137,6 +139,10 @@ def main() -> None:
         parser.error("--episodes must be positive.")
     if args.max_steps is not None and args.max_steps <= 0:
         parser.error("--max-steps must be positive.")
+    if args.min_path_length <= 0:
+        parser.error("--min-path-length must be positive.")
+    if args.max_path_length is not None and args.max_path_length < args.min_path_length:
+        parser.error("--max-path-length must be at least --min-path-length.")
     if args.local_window_size <= 0 or args.local_window_size % 2 == 0:
         parser.error("--local-window-size must be a positive odd integer.")
 
@@ -154,7 +160,8 @@ def main() -> None:
                 grid,
                 *random_start_goal(
                     grid,
-                    min_path_length=2,
+                    min_path_length=args.min_path_length,
+                    max_path_length=args.max_path_length,
                     rng=task_rng,
                 ),
             )
